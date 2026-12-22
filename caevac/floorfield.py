@@ -109,6 +109,27 @@ def _absorb_mask(walkable: np.ndarray, boundary: str, exit_mask: np.ndarray | No
     return exit_mask.copy() if boundary == "absorb_exit" else ~exit_mask
 
 
+# ボソンの減衰の規則
+#   binomial      : 各ボソンが独立に確率 delta で消える（既定）
+#   kirchner_loop : Kirchner (2002) 学位論文 付録 D のコードの減衰ループをそのまま再現する．
+#                   for (j = 0; j < n; j++) if (rand < delta) n -= 1;
+#                   ループの上限 n が減衰のたびに減るため，試行回数が n より少なくなり，
+#                   ボソンの多いセルほど実効的な減衰率が delta より小さくなる．
+DECAY_RULES = ("binomial", "kirchner_loop")
+
+
+def _loop_survivors(n: np.ndarray, delta: float, rng: np.random.Generator) -> np.ndarray:
+    """kirchner_loop の減衰後のボソン数（n は 1 次元の整数配列）．"""
+    c = n.astype(np.int64).copy()
+    j = np.zeros_like(c)
+    act = np.nonzero(j < c)[0]
+    while len(act):
+        c[act] -= rng.random(len(act)) < delta
+        j[act] += 1
+        act = act[j[act] < c[act]]
+    return c
+
+
 def _check_cap(max_bosons):
     if max_bosons is not None and not (isinstance(max_bosons, (int, np.integer)) and max_bosons >= 1):
         raise ValueError(f"max_bosons は 1 以上の整数か None にしてください: {max_bosons!r}")
@@ -118,9 +139,13 @@ class DynamicField:
     """ボソン模型の動的フロアフィールド．"""
 
     def __init__(self, walkable: np.ndarray, alpha: float, delta: float, boundary: str = "stay",
-                 exit_mask: np.ndarray | None = None, max_bosons: int | None = None):
+                 exit_mask: np.ndarray | None = None, max_bosons: int | None = None,
+                 decay: str = "binomial"):
         if not (0.0 <= alpha <= 1.0 and 0.0 <= delta <= 1.0):
             raise ValueError("alpha, delta は [0, 1] の範囲で指定してください")
+        if decay not in DECAY_RULES:
+            raise ValueError(f"decay が不正です: {decay}")
+        self.decay = decay
         _check_cap(max_bosons)
         self.walkable = walkable
         self.alpha = alpha
@@ -137,7 +162,10 @@ class DynamicField:
     def update(self, rng: np.random.Generator) -> None:
         D = self.D
         if self.delta > 0:
-            D = rng.binomial(D, 1.0 - self.delta)
+            if self.decay == "binomial":
+                D = rng.binomial(D, 1.0 - self.delta)
+            else:
+                D = _loop_survivors(D.ravel(), self.delta, rng).reshape(D.shape)
         if self.alpha > 0 and D.any():
             movers = rng.binomial(D, self.alpha)
             D = D - movers
@@ -182,9 +210,13 @@ class TaggedDynamicField:
     """
 
     def __init__(self, walkable: np.ndarray, alpha: float, delta: float, boundary: str = "stay",
-                 exit_mask: np.ndarray | None = None, max_bosons: int | None = None):
+                 exit_mask: np.ndarray | None = None, max_bosons: int | None = None,
+                 decay: str = "binomial"):
         if not (0.0 <= alpha <= 1.0 and 0.0 <= delta <= 1.0):
             raise ValueError("alpha, delta は [0, 1] の範囲で指定してください")
+        if decay not in DECAY_RULES:
+            raise ValueError(f"decay が不正です: {decay}")
+        self.decay = decay
         _check_cap(max_bosons)
         self.walkable = walkable
         self.alpha = alpha
@@ -220,7 +252,14 @@ class TaggedDynamicField:
 
     def update(self, rng: np.random.Generator) -> None:
         if self.delta > 0 and len(self.by):
-            self._keep(rng.random(len(self.by)) >= self.delta)
+            if self.decay == "binomial":
+                self._keep(rng.random(len(self.by)) >= self.delta)
+            else:
+                # セルごとに生き残る数を決め，どのボソンが残るかはランダムに選ぶ
+                nx = self.walkable.shape[1]
+                lin = self.by * nx + self.bx
+                cells, inv, cnt = np.unique(lin, return_inverse=True, return_counts=True)
+                self._keep_per_cell(lin, _loop_survivors(cnt, self.delta, rng)[inv], rng)
         if self.alpha > 0 and len(self.by):
             move = rng.random(len(self.by)) < self.alpha
             d = rng.integers(0, 4, size=len(self.by))
@@ -245,11 +284,15 @@ class TaggedDynamicField:
         lin = self.by * nx + self.bx
         if np.bincount(lin).max() <= self.max_bosons:
             return
+        self._keep_per_cell(lin, np.full(len(lin), self.max_bosons), rng)
+
+    def _keep_per_cell(self, lin: np.ndarray, limit: np.ndarray, rng: np.random.Generator) -> None:
+        """セル lin ごとに，ランダムに選んだ limit 個（ボソンごとに与える）だけを残す．"""
         perm = rng.permutation(len(lin))
         order = perm[np.argsort(lin[perm], kind="stable")]
         sl = lin[order]
         start = np.r_[0, np.nonzero(np.diff(sl))[0] + 1]
         rank = np.arange(len(sl)) - np.repeat(start, np.diff(np.r_[start, len(sl)]))
         keep = np.zeros(len(lin), dtype=bool)
-        keep[order[rank < self.max_bosons]] = True
+        keep[order[rank < limit[order]]] = True
         self._keep(keep)

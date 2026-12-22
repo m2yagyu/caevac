@@ -55,6 +55,7 @@ python -m caevac run  configs/room_single_exit.yaml --set model.k_S=4 --set seed
 python -m caevac scan configs/scan_kS_mu.yaml           # 全組合せ × n_seeds 回，並列実行
 python -m caevac scan configs/scan_exit_width.yaml
 python -m caevac scan configs/scan_ks2002_fig5b.yaml    # Kirchner & Schadschneider (2002) 図 5(b) との比較
+# 論文の図の正確な値は validation/ks2002/ks2002_paper_values.csv（arXiv 原稿の図から抽出）
 
 # --- 可視化・解析（analysis）: 保存された結果を読む ---
 python -m analysis plot     results/<run_dir>            # overview.png（静的FF＋避難完了曲線）
@@ -116,6 +117,7 @@ run.arrays["n_remaining"], run.summary, run.positions_at(10)
 | `model.self_trace` | 自分の足跡の扱い．`none`（既定）/ `burstedde` / `burstedde_clamp` / `exact` / `last` |
 | `model.exit_trace` | `true` なら出口から出る人も出口セルに足跡を残す（既定 `false`） |
 | `model.boson_boundary` | 壁・領域外へ拡散する足跡: `stay`（留まる，既定）/ `absorb`（消える）/ `absorb_exit`（出口からのものだけ消える）/ `absorb_walls` |
+| `model.boson_decay` | 足跡の減衰の規則: `binomial`（既定）/ `kirchner_loop`（Kirchner 2002 のコードのループを再現） |
 | `model.max_bosons` | 1 セルの足跡の数の上限（既定 `null` = 上限なし） |
 
 ## 出力

@@ -290,3 +290,25 @@ def test_max_bosons_caps_each_cell(cls):
 def test_bad_max_bosons_is_config_error():
     with pytest.raises(C.ConfigError, match="max_bosons"):
         C.from_dict({"model": {"max_bosons": 0}})
+
+
+@pytest.mark.parametrize("cls", [DynamicField, TaggedDynamicField])
+def test_kirchner_loop_decay_matches_dissertation_loop(cls):
+    """n = 2 のセルは 1 個未満にならず，2 個残る確率は (1 - delta)^2．"""
+    g = G.from_text(corridor(8))
+    rng = np.random.default_rng(1)
+    delta, kept = 0.3, []
+    for _ in range(3000):
+        f = cls(g.walkable, alpha=0.0, delta=delta, decay="kirchner_loop")
+        ys, xs = np.array([1, 1]), np.array([4, 4])
+        f.deposit(ys, xs) if cls is DynamicField else f.deposit(ys, xs, np.arange(2))
+        f.update(rng)
+        kept.append(f.D[1, 4])
+    kept = np.array(kept)
+    assert kept.min() == 1
+    assert abs(np.mean(kept == 2) - (1 - delta) ** 2) < 0.03
+
+
+def test_bad_boson_decay_is_config_error():
+    with pytest.raises(C.ConfigError, match="boson_decay"):
+        C.from_dict({"model": {"boson_decay": "loop"}})

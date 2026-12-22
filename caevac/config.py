@@ -28,6 +28,7 @@ DEFAULTS: dict[str, Any] = {
         "self_trace": "none",           # 自分の足跡の扱い: none / burstedde / burstedde_clamp / exact / last
         "exit_trace": False,            # 出口から出る人も出口セルに足跡を残すか
         "boson_boundary": "stay",       # 壁・領域外へ拡散するボソン: stay / absorb / absorb_exit / absorb_walls
+        "boson_decay": "binomial",      # 減衰の規則: binomial / kirchner_loop
         "max_bosons": None,             # 1 セルのボソン数の上限（null なら上限なし）
     },
     "simulation": {
@@ -179,6 +180,8 @@ def validate(cfg: dict) -> None:
     if m["boson_boundary"] not in ("stay", "absorb", "absorb_exit", "absorb_walls"):
         raise ConfigError("model.boson_boundary は stay / absorb / absorb_exit / absorb_walls のどれかにしてください"
                           f"（今の値: {m['boson_boundary']!r}）")
+    if m["boson_decay"] not in ("binomial", "kirchner_loop"):
+        raise ConfigError(f"model.boson_decay は binomial か kirchner_loop にしてください（今の値: {m['boson_decay']!r}）")
     if m["max_bosons"] is not None and not (_INT[0](m["max_bosons"]) and m["max_bosons"] >= 1):
         raise ConfigError(f"model.max_bosons は 1 以上の整数か null にしてください（今の値: {m['max_bosons']!r}）")
     for k in ("alpha", "delta", "mu"):
