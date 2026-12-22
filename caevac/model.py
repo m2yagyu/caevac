@@ -41,7 +41,10 @@ _OFFSETS = {
 #                     そのボソンが減衰・拡散でもう無くても掛ける
 #   burstedde_clamp : 上と同じセルの D から 1 を引くが，0 未満にはしない
 #   exact           : ボソンを持ち主付きで管理し，自分が置いたボソンをすべて除いて D を見る
-SELF_TRACE_MODES = ("none", "burstedde", "burstedde_clamp", "exact")
+#   last            : 直前のステップで自分が置いた 1 個だけを（減衰・拡散の後の今の位置で）除く．
+#                     そのボソンが消えていれば何も除かない．Kirchner (2002) 学位論文 付録 D の記述
+SELF_TRACE_MODES = ("none", "burstedde", "burstedde_clamp", "exact", "last")
+_TAGGED_MODES = ("exact", "last")
 
 
 @dataclass
@@ -109,8 +112,9 @@ class Simulation:
         self.exit_trace = bool(m.get("exit_trace", False))
         if self.self_trace not in SELF_TRACE_MODES:
             raise ValueError(f"self_trace が不正です: {self.self_trace}")
-        field_cls = TaggedDynamicField if self.self_trace == "exact" else DynamicField
-        self.dyn = field_cls(geom.walkable, float(m["alpha"]), float(m["delta"]))
+        field_cls = TaggedDynamicField if self.self_trace in _TAGGED_MODES else DynamicField
+        self.dyn = field_cls(geom.walkable, float(m["alpha"]), float(m["delta"]),
+                             m.get("boson_boundary", "stay"))
         # 相対位置 (dy, dx) → offsets の番号（近傍に無ければ -1）
         self._lut = np.full((3, 3), -1, dtype=np.int64)
         for k, (dy, dx) in enumerate(self.offsets):
@@ -137,8 +141,10 @@ class Simulation:
         self.t = 0
         # 直前のステップで移動してきた元のセルの offsets 番号（移動しなかった人は -1）
         self.prev_k = np.full(self.n_initial, -1, dtype=np.int64)
-        # 歩行者の番号 → 現在の配列上の行（避難済みは -1）．exact で使う
+        # 歩行者の番号 → 現在の配列上の行（避難済みは -1）．exact / last で使う
         self._row_of_id = np.arange(self.n_initial)
+        # 歩行者の番号 → 直前のステップで置いたボソンの通し番号（置かなかったら -1）．last で使う
+        self._last_uid = np.full(self.n_initial, -1, dtype=np.int64)
 
         # 範囲外参照を避けるため，壁で 1 セル分パディングした配列を用意
         self._walk_pad = np.pad(geom.walkable, 1, constant_values=False)
@@ -150,12 +156,14 @@ class Simulation:
         return len(self.ids)
 
     def _own_counts(self) -> np.ndarray:
-        """(歩行者, 近傍) ごとの，自分が置いたボソンの数（exact 用）．"""
+        """(歩行者, 近傍) ごとの，除くべき自分のボソンの数（exact: すべて，last: 直前の 1 個）．"""
         own = np.zeros((self.n_active, len(self.offsets)), dtype=np.int64)
         dyn = self.dyn
         if len(dyn.owner):
             row = self._row_of_id[dyn.owner]
             alive = row >= 0
+            if self.self_trace == "last":
+                alive &= dyn.uid == self._last_uid[dyn.owner]
             row = row[alive]
             ry = dyn.by[alive] - self.ys[row]
             rx = dyn.bx[alive] - self.xs[row]
@@ -195,7 +203,7 @@ class Simulation:
             D_c[r, k] -= 1
             if self.self_trace == "burstedde_clamp":
                 D_c[r, k] = np.maximum(D_c[r, k], 0)
-        elif self.self_trace == "exact":
+        elif self.self_trace in _TAGGED_MODES:
             D_c = D_c - self._own_counts()
         with np.errstate(invalid="ignore"):
             logit = -self.k_S * (S_c - S_0) + self.k_D * D_c
@@ -239,12 +247,14 @@ class Simulation:
 
         # 移動と痕跡（ボソン）の付与
         self.prev_k[:] = -1
+        self._last_uid[self.ids] = -1
         if len(winners):
             # 移動後の位置から見た元のセルの向き
             self.prev_k[winners] = self._lut[self.ys[winners] - ty[winners] + 1,
                                              self.xs[winners] - tx[winners] + 1]
-            if self.self_trace == "exact":
-                self.dyn.deposit(self.ys[winners], self.xs[winners], self.ids[winners])
+            if self.self_trace in _TAGGED_MODES:
+                uids = self.dyn.deposit(self.ys[winners], self.xs[winners], self.ids[winners])
+                self._last_uid[self.ids[winners]] = uids
             else:
                 self.dyn.deposit(self.ys[winners], self.xs[winners])
             self.occ[self.ys[winners], self.xs[winners]] = False
@@ -256,7 +266,7 @@ class Simulation:
             # 他の移動と同じく，置いた後に 1 回減衰・拡散してから次のステップで見られる
             at_exit = np.nonzero(self.geom.grid[self.ys, self.xs] == EXIT)[0]
             if len(at_exit):
-                if self.self_trace == "exact":
+                if self.self_trace in _TAGGED_MODES:
                     self.dyn.deposit(self.ys[at_exit], self.xs[at_exit], self.ids[at_exit])
                 else:
                     self.dyn.deposit(self.ys[at_exit], self.xs[at_exit])

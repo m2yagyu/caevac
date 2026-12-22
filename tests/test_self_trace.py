@@ -33,6 +33,7 @@ def _moved_once(mode, delta=0.0, n_extra=0):
     ("burstedde", 1 / 3),
     ("burstedde_clamp", 1 / 3),
     ("exact", 1 / 3),
+    ("last", 1 / 3),
 ])
 def test_own_trace_just_left(mode, p_right):
     p = _moved_once(mode).transition_probabilities()[0]
@@ -45,6 +46,7 @@ def test_own_trace_just_left(mode, p_right):
     ("burstedde", np.exp(-1) / (2 + np.exp(-1))),  # 消えたボソンの分まで引いてしまう
     ("burstedde_clamp", 1 / 3),
     ("exact", 1 / 3),
+    ("last", 1 / 3),
 ])
 def test_own_trace_already_decayed(mode, p_right):
     """delta = 1 なら置いたボソンはそのステップのうちに消える．"""
@@ -75,14 +77,16 @@ def test_exact_vs_clamp_when_own_boson_moved():
     assert p[RIGHT] == pytest.approx(E / (2 + E))
 
 
-@pytest.mark.parametrize("mode", ["none", "burstedde", "burstedde_clamp", "exact"])
+@pytest.mark.parametrize("mode", ["none", "burstedde", "burstedde_clamp", "exact", "last"])
 @pytest.mark.parametrize("nb", ["von_neumann", "moore"])
-def test_modes_evacuate_and_conserve(mode, nb):
+@pytest.mark.parametrize("boundary", ["stay", "absorb"])
+def test_modes_evacuate_and_conserve(mode, nb, boundary):
     cfg = C.from_dict({"seed": 3, "geometry": {"room": {"width": 12, "height": 12,
                                                        "exits": [{"side": "top", "center": 6}]}},
                        "pedestrians": {"density": 0.3},
                        "model": {"k_S": 1.0, "k_D": 2.0, "alpha": 0.3, "delta": 0.3,
-                                 "neighborhood": nb, "self_trace": mode}})
+                                 "neighborhood": nb, "self_trace": mode,
+                                 "boson_boundary": boundary, "exit_trace": True}})
     sim = Simulation(G.build(cfg["geometry"], None), cfg)
     res = sim.run(5000)
     assert res.completed
@@ -188,3 +192,80 @@ def test_exit_trace_attracts_others_in_exact_mode():
     assert p[STAY] == pytest.approx(E / (2 * E + 1))
     assert p[LEFT] == pytest.approx(E / (2 * E + 1))
     assert p[RIGHT] == pytest.approx(1 / (2 * E + 1))
+
+
+def _tagged_state(mode):
+    """x=4 にいる 1 人と，自分の古いボソン（x=4，番号 10）・直前のボソン（x=5，番号 11）．"""
+    sim = _moved_once(mode)
+    d = sim.dyn
+    d.by, d.bx = np.array([1, 1]), np.array([4, 5])
+    d.owner, d.uid = np.array([0, 0]), np.array([10, 11])
+    sim._last_uid[0] = 11
+    return sim
+
+
+def test_last_excludes_only_the_previous_boson():
+    """last は直前の 1 個だけを除くので，今いるセルの古い自分のボソンには引かれる．exact はすべて除く．"""
+    p = _tagged_state("last").transition_probabilities()[0]
+    assert p[STAY] == pytest.approx(E / (2 + E))
+    assert p[RIGHT] == pytest.approx(1 / (2 + E))
+    p = _tagged_state("exact").transition_probabilities()[0]
+    assert p == pytest.approx([1 / 3, 0, 0, 1 / 3, 1 / 3])
+
+
+def test_last_follows_the_boson_after_diffusion():
+    """直前のボソンが今いるセルへ拡散していれば，元のセルではなくそこで除く．"""
+    sim = _tagged_state("last")
+    sim.dyn.bx = np.array([3, 4])       # 古いボソンは左（出口側）へ，直前のボソンは今いるセルへ
+    p = sim.transition_probabilities()[0]
+    assert p[STAY] == pytest.approx(1 / (2 + E))
+    assert p[LEFT] == pytest.approx(E / (2 + E))
+    assert p[RIGHT] == pytest.approx(1 / (2 + E))
+
+
+def test_last_own_counts_match_brute_force():
+    cfg = C.from_dict({"seed": 7, "geometry": {"room": {"width": 10, "height": 10,
+                                                       "exits": [{"side": "top", "center": 5}]}},
+                       "pedestrians": {"density": 0.4},
+                       "model": {"k_S": 1.0, "k_D": 1.0, "alpha": 0.5, "delta": 0.1,
+                                 "self_trace": "last", "boson_boundary": "absorb"}})
+    sim = Simulation(G.build(cfg["geometry"], None), cfg)
+    for _ in range(40):
+        sim.step()
+        if sim.n_active == 0:
+            break
+        own = sim._own_counts()
+        d = sim.dyn
+        assert own.sum(axis=1).max() <= 1   # 除くのは高々 1 個
+        for row, pid in enumerate(sim.ids):
+            mine = (d.owner == pid) & (d.uid == sim._last_uid[pid])
+            for k, (dy, dx) in enumerate(sim.offsets):
+                n = int(((d.by[mine] == sim.ys[row] + dy) & (d.bx[mine] == sim.xs[row] + dx)).sum())
+                assert own[row, k] == n
+
+
+@pytest.mark.parametrize("cls", [DynamicField, TaggedDynamicField])
+@pytest.mark.parametrize("boundary, keep_floor, keep_exit", [("stay", 1.0, 1.0), ("absorb", 0.5, 0.25)])
+def test_boson_boundary(cls, boundary, keep_floor, keep_exit):
+    """幅 1 の通路（上下は壁，左端 x=0 が出口）で alpha = 1 の拡散を 1 回．
+
+    床セルからは上下 2 方向が壁なので absorb なら半分が消える．
+    出口セルからは上下が壁，左が領域外なので 3/4 が消える．
+    """
+    g = G.from_text(corridor(8))
+    n = 8000
+    rng = np.random.default_rng(3)
+    for (y, x), keep in [((1, 4), keep_floor), ((1, 0), keep_exit)]:
+        f = cls(g.walkable, alpha=1.0, delta=0.0, boundary=boundary)
+        if cls is DynamicField:
+            f.deposit(np.full(n, y), np.full(n, x))
+        else:
+            f.deposit(np.full(n, y), np.full(n, x), np.zeros(n, dtype=int))
+        f.update(rng)
+        assert f.D.sum() == pytest.approx(n * keep, abs=4 * np.sqrt(n * 0.25) + 1)
+        assert g.walkable[f.D > 0].all()
+
+
+def test_unknown_boundary_is_config_error():
+    with pytest.raises(C.ConfigError, match="boson_boundary"):
+        C.from_dict({"model": {"boson_boundary": "reflect"}})

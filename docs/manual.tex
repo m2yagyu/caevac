@@ -316,6 +316,10 @@ Kirchner \& Schadschneider (2002) は足跡が拡散・減衰するモデルで�
 既定では，出口セルに入った人はそのステップの終わりに取り除かれ，出口セルには足跡を残さない．
 \key{model.exit\_trace} を \texttt{true} にすると，取り除かれる人も出口セルに足跡を1個残す（出口から外へ出る動きを1回の移動とみなす）．
 出口の足跡は出口の近くの人を出口へ引き寄せる．Burstedde ら (2001) と Kirchner \& Schadschneider (2002) のどちらにも，出口での足跡の扱いは書かれていない．
+
+足跡が拡散するとき，行き先が壁や領域の外なら，既定ではその場に留まる（\key{model.boson\_boundary}: \texttt{stay}．足跡の総数は拡散では変わらない）．
+\texttt{absorb} にすると，そのような足跡は消える．Kirchner (2002) の学位論文の付録Dのコードはこの扱いで，出口セルから部屋の外へ向かう足跡も消える．
+\texttt{absorb} では壁の近くで足跡が余分に減るので，$\alpha$ が減衰の役割も兼ねることになる．
 \begin{table}[htbp]
 \centering
 \caption{自分の足跡の扱い（\key{model.self\_trace}）．}\label{tab:selftrace}
@@ -327,6 +331,7 @@ none & 区別しない（既定，v0.1 と同じ）． \\
 burstedde & 直前のステップで動いてきた元のセルの重みに $\exp(-k_D)$ を掛ける（$D$ から1を引くのと同じ．負にもなる）．そのボソンが減衰・拡散でもう無くても掛ける．Burstedde ら (2001) の式 (5) そのもの． \\
 burstedde\_clamp & 上と同じセルの $D$ から1を引くが，0 未満にはしない． \\
 exact & 足跡を1個ずつ持ち主付きで管理し，自分が残した足跡をすべて除いて $D$ を見る．拡散・減衰があっても正確に除ける．足跡の数が多い（$\delta$ が小さい）と計算が少し遅くなる． \\
+last & 直前のステップで自分が残した1個だけを，減衰・拡散の後の今の位置で除く（消えていれば何も除かない）．それより前の自分の足跡は除かない．Kirchner (2002) の学位論文の付録Dに書かれている扱い． \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -709,8 +714,9 @@ k\_D   & 実数 & 1.0 & 動的フロアフィールドへの感度 $k_D$． \\
 alpha  & 実数 & 0.3 & 足跡の拡散確率 $\alpha$（0〜1）． \\
 delta  & 実数 & 0.3 & 足跡の減衰確率 $\delta$（0〜1）． \\
 mu     & 実数 & 0.0 & 摩擦パラメータ $\mu$（0〜1）． \\
-self\_trace & 文字列 & none & 自分の足跡の扱い．\texttt{none}，\texttt{burstedde}，\texttt{burstedde\_clamp}，\texttt{exact} のどれか（表\ref{tab:selftrace}）． \\
+self\_trace & 文字列 & none & 自分の足跡の扱い．\texttt{none}，\texttt{burstedde}，\texttt{burstedde\_clamp}，\texttt{exact}，\texttt{last} のどれか（表\ref{tab:selftrace}）． \\
 exit\_trace & 真偽値 & false & \texttt{true} なら，出口から出る人も出口セルに足跡を1個残す． \\
+boson\_boundary & 文字列 & stay & 壁や領域の外へ拡散しようとした足跡の扱い．\texttt{stay}（その場に留まる）か \texttt{absorb}（消える）． \\
 \bottomrule
 \end{longtable}
 

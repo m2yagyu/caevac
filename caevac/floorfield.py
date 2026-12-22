@@ -13,7 +13,9 @@
     整数場．歩行者が移動するとき元のセルにボソンを 1 個置く．各ステップで
       1. 減衰: 各ボソンは確率 delta で消える
       2. 拡散: 残ったボソンは確率 alpha で上下左右のいずれか（等確率）へ移る．
-               移動先が壁ならその場に留まる
+               移動先が壁ならその場に留まる（boundary="stay"，既定）．
+               boundary="absorb" なら壁・領域外へ移ろうとしたボソンは消える
+               （Kirchner 2002 学位論文の付録 D のコードと同じ）
     この順で更新する．
 """
 from __future__ import annotations
@@ -86,15 +88,21 @@ def static_field(geom: Geometry, metric: str = "moore",
     return dist
 
 
+BOUNDARY_MODES = ("stay", "absorb")
+
+
 class DynamicField:
     """ボソン模型の動的フロアフィールド．"""
 
-    def __init__(self, walkable: np.ndarray, alpha: float, delta: float):
+    def __init__(self, walkable: np.ndarray, alpha: float, delta: float, boundary: str = "stay"):
         if not (0.0 <= alpha <= 1.0 and 0.0 <= delta <= 1.0):
             raise ValueError("alpha, delta は [0, 1] の範囲で指定してください")
+        if boundary not in BOUNDARY_MODES:
+            raise ValueError(f"boundary が不正です: {boundary}")
         self.walkable = walkable
         self.alpha = alpha
         self.delta = delta
+        self.boundary = boundary
         self.D = np.zeros(walkable.shape, dtype=np.int64)
 
     def deposit(self, ys: np.ndarray, xs: np.ndarray) -> None:
@@ -120,7 +128,7 @@ class DynamicField:
         self.D = D
 
     def _shift_or_stay(self, part: np.ndarray, dy: int, dx: int) -> np.ndarray:
-        """part を (dy, dx) 方向にずらす．行き先が壁・領域外ならその場に残す．"""
+        """part を (dy, dx) 方向にずらす．行き先が壁・領域外ならその場に残す（absorb なら消す）．"""
         ny, nx = part.shape
         out = np.zeros_like(part)
         # 行き先の歩行可能性（領域外は False）
@@ -132,7 +140,8 @@ class DynamicField:
         dest_ok[ys, xs] = self.walkable[yd, xd]
         moving = np.where(dest_ok, part, 0)
         out[yd, xd] += moving[ys, xs]
-        out += part - moving
+        if self.boundary == "stay":
+            out += part - moving
         return out
 
 
@@ -145,31 +154,44 @@ class TaggedDynamicField:
     ボソンごとに持ち主がわかるので，歩行者ごとに「自分のボソン」を正確に除ける．
     """
 
-    def __init__(self, walkable: np.ndarray, alpha: float, delta: float):
+    def __init__(self, walkable: np.ndarray, alpha: float, delta: float, boundary: str = "stay"):
         if not (0.0 <= alpha <= 1.0 and 0.0 <= delta <= 1.0):
             raise ValueError("alpha, delta は [0, 1] の範囲で指定してください")
+        if boundary not in BOUNDARY_MODES:
+            raise ValueError(f"boundary が不正です: {boundary}")
         self.walkable = walkable
         self.alpha = alpha
         self.delta = delta
+        self.boundary = boundary
         self.by = np.zeros(0, dtype=np.int64)     # ボソンの位置
         self.bx = np.zeros(0, dtype=np.int64)
         self.owner = np.zeros(0, dtype=np.int64)  # 置いた歩行者の番号（初期配置の通し番号）
+        self.uid = np.zeros(0, dtype=np.int64)    # ボソンの通し番号（置いた順）
+        self._next_uid = 0
 
     @property
     def D(self) -> np.ndarray:
         ny, nx = self.walkable.shape
         return np.bincount(self.by * nx + self.bx, minlength=ny * nx).reshape(ny, nx)
 
-    def deposit(self, ys: np.ndarray, xs: np.ndarray, owners: np.ndarray) -> None:
-        """移動した歩行者の元のセルに，その歩行者のボソンを置く．"""
+    def deposit(self, ys: np.ndarray, xs: np.ndarray, owners: np.ndarray) -> np.ndarray:
+        """移動した歩行者の元のセルに，その歩行者のボソンを置き，その通し番号を返す．"""
+        n = len(ys)
+        new = np.arange(self._next_uid, self._next_uid + n, dtype=np.int64)
+        self._next_uid += n
         self.by = np.concatenate([self.by, np.asarray(ys, dtype=np.int64)])
         self.bx = np.concatenate([self.bx, np.asarray(xs, dtype=np.int64)])
         self.owner = np.concatenate([self.owner, np.asarray(owners, dtype=np.int64)])
+        self.uid = np.concatenate([self.uid, new])
+        return new
+
+    def _keep(self, keep: np.ndarray) -> None:
+        self.by, self.bx = self.by[keep], self.bx[keep]
+        self.owner, self.uid = self.owner[keep], self.uid[keep]
 
     def update(self, rng: np.random.Generator) -> None:
         if self.delta > 0 and len(self.by):
-            keep = rng.random(len(self.by)) >= self.delta
-            self.by, self.bx, self.owner = self.by[keep], self.bx[keep], self.owner[keep]
+            self._keep(rng.random(len(self.by)) >= self.delta)
         if self.alpha > 0 and len(self.by):
             move = rng.random(len(self.by)) < self.alpha
             d = rng.integers(0, 4, size=len(self.by))
@@ -182,3 +204,5 @@ class TaggedDynamicField:
             ok[inside] = self.walkable[ty[inside], tx[inside]]
             self.by = np.where(ok, ty, self.by)
             self.bx = np.where(ok, tx, self.bx)
+            if self.boundary == "absorb":
+                self._keep(ok | ~move)
