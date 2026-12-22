@@ -115,7 +115,8 @@ run.arrays["n_remaining"], run.summary, run.positions_at(10)
 | `model.ff_metric` | 静的FFの距離．`moore`（斜め √2）/ `manhattan` / `euclidean`（直線距離．障害物の無い部屋だけ） |
 | `model.self_trace` | 自分の足跡の扱い．`none`（既定）/ `burstedde` / `burstedde_clamp` / `exact` / `last` |
 | `model.exit_trace` | `true` なら出口から出る人も出口セルに足跡を残す（既定 `false`） |
-| `model.boson_boundary` | 壁・領域外へ拡散する足跡を `stay`（留まる，既定）か `absorb`（消える）か |
+| `model.boson_boundary` | 壁・領域外へ拡散する足跡: `stay`（留まる，既定）/ `absorb`（消える）/ `absorb_exit`（出口からのものだけ消える）/ `absorb_walls` |
+| `model.max_bosons` | 1 セルの足跡の数の上限（既定 `null` = 上限なし） |
 
 ## 出力
 

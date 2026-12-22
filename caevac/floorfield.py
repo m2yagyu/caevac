@@ -88,21 +88,46 @@ def static_field(geom: Geometry, metric: str = "moore",
     return dist
 
 
-BOUNDARY_MODES = ("stay", "absorb")
+# 壁・領域外へ拡散しようとしたボソンの扱い
+#   stay         : その場に留まる（既定）
+#   absorb       : 消える（Kirchner 2002 学位論文 付録 D のコード）
+#   absorb_exit  : 出口セルから出ようとしたものだけ消える（それ以外は留まる）
+#   absorb_walls : 出口セル以外から出ようとしたものだけ消える
+BOUNDARY_MODES = ("stay", "absorb", "absorb_exit", "absorb_walls")
+
+
+def _absorb_mask(walkable: np.ndarray, boundary: str, exit_mask: np.ndarray | None) -> np.ndarray:
+    """ボソンが壁・領域外へ出ようとしたとき，出発セルごとに消えるかどうか．"""
+    if boundary not in BOUNDARY_MODES:
+        raise ValueError(f"boundary が不正です: {boundary}")
+    if boundary in ("absorb_exit", "absorb_walls") and exit_mask is None:
+        raise ValueError(f"boundary={boundary} には exit_mask が必要です")
+    if boundary == "stay":
+        return np.zeros(walkable.shape, dtype=bool)
+    if boundary == "absorb":
+        return np.ones(walkable.shape, dtype=bool)
+    return exit_mask.copy() if boundary == "absorb_exit" else ~exit_mask
+
+
+def _check_cap(max_bosons):
+    if max_bosons is not None and not (isinstance(max_bosons, (int, np.integer)) and max_bosons >= 1):
+        raise ValueError(f"max_bosons は 1 以上の整数か None にしてください: {max_bosons!r}")
 
 
 class DynamicField:
     """ボソン模型の動的フロアフィールド．"""
 
-    def __init__(self, walkable: np.ndarray, alpha: float, delta: float, boundary: str = "stay"):
+    def __init__(self, walkable: np.ndarray, alpha: float, delta: float, boundary: str = "stay",
+                 exit_mask: np.ndarray | None = None, max_bosons: int | None = None):
         if not (0.0 <= alpha <= 1.0 and 0.0 <= delta <= 1.0):
             raise ValueError("alpha, delta は [0, 1] の範囲で指定してください")
-        if boundary not in BOUNDARY_MODES:
-            raise ValueError(f"boundary が不正です: {boundary}")
+        _check_cap(max_bosons)
         self.walkable = walkable
         self.alpha = alpha
         self.delta = delta
         self.boundary = boundary
+        self._absorb_at = _absorb_mask(walkable, boundary, exit_mask)
+        self.max_bosons = max_bosons
         self.D = np.zeros(walkable.shape, dtype=np.int64)
 
     def deposit(self, ys: np.ndarray, xs: np.ndarray) -> None:
@@ -125,6 +150,9 @@ class DynamicField:
                 else:
                     part = remaining
                 D = D + self._shift_or_stay(part, dy, dx)
+        if self.max_bosons is not None:
+            # 1 セルのボソン数の上限（Kirchner 2002 学位論文 付録 D の maxbos）
+            D = np.minimum(D, self.max_bosons)
         self.D = D
 
     def _shift_or_stay(self, part: np.ndarray, dy: int, dx: int) -> np.ndarray:
@@ -140,8 +168,7 @@ class DynamicField:
         dest_ok[ys, xs] = self.walkable[yd, xd]
         moving = np.where(dest_ok, part, 0)
         out[yd, xd] += moving[ys, xs]
-        if self.boundary == "stay":
-            out += part - moving
+        out += np.where(self._absorb_at, 0, part - moving)
         return out
 
 
@@ -154,15 +181,17 @@ class TaggedDynamicField:
     ボソンごとに持ち主がわかるので，歩行者ごとに「自分のボソン」を正確に除ける．
     """
 
-    def __init__(self, walkable: np.ndarray, alpha: float, delta: float, boundary: str = "stay"):
+    def __init__(self, walkable: np.ndarray, alpha: float, delta: float, boundary: str = "stay",
+                 exit_mask: np.ndarray | None = None, max_bosons: int | None = None):
         if not (0.0 <= alpha <= 1.0 and 0.0 <= delta <= 1.0):
             raise ValueError("alpha, delta は [0, 1] の範囲で指定してください")
-        if boundary not in BOUNDARY_MODES:
-            raise ValueError(f"boundary が不正です: {boundary}")
+        _check_cap(max_bosons)
         self.walkable = walkable
         self.alpha = alpha
         self.delta = delta
         self.boundary = boundary
+        self._absorb_at = _absorb_mask(walkable, boundary, exit_mask)
+        self.max_bosons = max_bosons
         self.by = np.zeros(0, dtype=np.int64)     # ボソンの位置
         self.bx = np.zeros(0, dtype=np.int64)
         self.owner = np.zeros(0, dtype=np.int64)  # 置いた歩行者の番号（初期配置の通し番号）
@@ -202,7 +231,25 @@ class TaggedDynamicField:
             inside = (ty >= 0) & (ty < ny) & (tx >= 0) & (tx < nx)
             ok = inside.copy()
             ok[inside] = self.walkable[ty[inside], tx[inside]]
+            lost = ~ok & move & self._absorb_at[self.by, self.bx]
             self.by = np.where(ok, ty, self.by)
             self.bx = np.where(ok, tx, self.bx)
-            if self.boundary == "absorb":
-                self._keep(ok | ~move)
+            if lost.any():
+                self._keep(~lost)
+        if self.max_bosons is not None and len(self.by):
+            self._cap(rng)
+
+    def _cap(self, rng: np.random.Generator) -> None:
+        """上限を超えたセルから，ランダムに選んだボソンを消して上限にそろえる．"""
+        nx = self.walkable.shape[1]
+        lin = self.by * nx + self.bx
+        if np.bincount(lin).max() <= self.max_bosons:
+            return
+        perm = rng.permutation(len(lin))
+        order = perm[np.argsort(lin[perm], kind="stable")]
+        sl = lin[order]
+        start = np.r_[0, np.nonzero(np.diff(sl))[0] + 1]
+        rank = np.arange(len(sl)) - np.repeat(start, np.diff(np.r_[start, len(sl)]))
+        keep = np.zeros(len(lin), dtype=bool)
+        keep[order[rank < self.max_bosons]] = True
+        self._keep(keep)

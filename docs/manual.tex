@@ -716,7 +716,8 @@ delta  & 実数 & 0.3 & 足跡の減衰確率 $\delta$（0〜1）． \\
 mu     & 実数 & 0.0 & 摩擦パラメータ $\mu$（0〜1）． \\
 self\_trace & 文字列 & none & 自分の足跡の扱い．\texttt{none}，\texttt{burstedde}，\texttt{burstedde\_clamp}，\texttt{exact}，\texttt{last} のどれか（表\ref{tab:selftrace}）． \\
 exit\_trace & 真偽値 & false & \texttt{true} なら，出口から出る人も出口セルに足跡を1個残す． \\
-boson\_boundary & 文字列 & stay & 壁や領域の外へ拡散しようとした足跡の扱い．\texttt{stay}（その場に留まる）か \texttt{absorb}（消える）． \\
+boson\_boundary & 文字列 & stay & 壁や領域の外へ拡散しようとした足跡の扱い．\texttt{stay}（その場に留まる），\texttt{absorb}（消える），\texttt{absorb\_exit}（出口セルから出ようとしたものだけ消える），\texttt{absorb\_walls}（出口セル以外から出ようとしたものだけ消える）のどれか． \\
+max\_bosons & 整数 & null & 1セルの足跡の数の上限（\texttt{null} なら上限なし）．減衰・拡散の後に，上限を超えた分を消す．Kirchner (2002) の学位論文のコードにある \texttt{maxbos}（値は書かれていない）． \\
 \bottomrule
 \end{longtable}
 

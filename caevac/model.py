@@ -114,7 +114,8 @@ class Simulation:
             raise ValueError(f"self_trace が不正です: {self.self_trace}")
         field_cls = TaggedDynamicField if self.self_trace in _TAGGED_MODES else DynamicField
         self.dyn = field_cls(geom.walkable, float(m["alpha"]), float(m["delta"]),
-                             m.get("boson_boundary", "stay"))
+                             m.get("boson_boundary", "stay"), exit_mask=geom.is_exit,
+                             max_bosons=m.get("max_bosons"))
         # 相対位置 (dy, dx) → offsets の番号（近傍に無ければ -1）
         self._lut = np.full((3, 3), -1, dtype=np.int64)
         for k, (dy, dx) in enumerate(self.offsets):

@@ -245,7 +245,8 @@ def test_last_own_counts_match_brute_force():
 
 
 @pytest.mark.parametrize("cls", [DynamicField, TaggedDynamicField])
-@pytest.mark.parametrize("boundary, keep_floor, keep_exit", [("stay", 1.0, 1.0), ("absorb", 0.5, 0.25)])
+@pytest.mark.parametrize("boundary, keep_floor, keep_exit", [
+    ("stay", 1.0, 1.0), ("absorb", 0.5, 0.25), ("absorb_exit", 1.0, 0.25), ("absorb_walls", 0.5, 1.0)])
 def test_boson_boundary(cls, boundary, keep_floor, keep_exit):
     """幅 1 の通路（上下は壁，左端 x=0 が出口）で alpha = 1 の拡散を 1 回．
 
@@ -256,7 +257,7 @@ def test_boson_boundary(cls, boundary, keep_floor, keep_exit):
     n = 8000
     rng = np.random.default_rng(3)
     for (y, x), keep in [((1, 4), keep_floor), ((1, 0), keep_exit)]:
-        f = cls(g.walkable, alpha=1.0, delta=0.0, boundary=boundary)
+        f = cls(g.walkable, alpha=1.0, delta=0.0, boundary=boundary, exit_mask=g.is_exit)
         if cls is DynamicField:
             f.deposit(np.full(n, y), np.full(n, x))
         else:
@@ -269,3 +270,23 @@ def test_boson_boundary(cls, boundary, keep_floor, keep_exit):
 def test_unknown_boundary_is_config_error():
     with pytest.raises(C.ConfigError, match="boson_boundary"):
         C.from_dict({"model": {"boson_boundary": "reflect"}})
+
+
+@pytest.mark.parametrize("cls", [DynamicField, TaggedDynamicField])
+def test_max_bosons_caps_each_cell(cls):
+    g = G.from_text(corridor(8))
+    f = cls(g.walkable, alpha=0.0, delta=0.0, max_bosons=3)
+    ys, xs = np.array([1] * 10 + [1] * 2), np.array([4] * 10 + [6] * 2)
+    if cls is DynamicField:
+        f.deposit(ys, xs)
+    else:
+        f.deposit(ys, xs, np.arange(12))
+    f.update(np.random.default_rng(0))
+    assert f.D[1, 4] == 3 and f.D[1, 6] == 2 and f.D.sum() == 5
+    if cls is TaggedDynamicField:
+        assert len(np.unique(f.uid)) == 5
+
+
+def test_bad_max_bosons_is_config_error():
+    with pytest.raises(C.ConfigError, match="max_bosons"):
+        C.from_dict({"model": {"max_bosons": 0}})

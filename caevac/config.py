@@ -27,7 +27,8 @@ DEFAULTS: dict[str, Any] = {
         "mu": 0.0,                      # 摩擦パラメータ（競合時に誰も動かない確率）
         "self_trace": "none",           # 自分の足跡の扱い: none / burstedde / burstedde_clamp / exact / last
         "exit_trace": False,            # 出口から出る人も出口セルに足跡を残すか
-        "boson_boundary": "stay",       # 壁・領域外へ拡散するボソン: stay（留まる）/ absorb（消える）
+        "boson_boundary": "stay",       # 壁・領域外へ拡散するボソン: stay / absorb / absorb_exit / absorb_walls
+        "max_bosons": None,             # 1 セルのボソン数の上限（null なら上限なし）
     },
     "simulation": {
         "max_steps": 10000,
@@ -175,8 +176,11 @@ def validate(cfg: dict) -> None:
     if m["self_trace"] not in ("none", "burstedde", "burstedde_clamp", "exact", "last"):
         raise ConfigError("model.self_trace は none / burstedde / burstedde_clamp / exact / last のどれかにしてください"
                           f"（今の値: {m['self_trace']!r}）")
-    if m["boson_boundary"] not in ("stay", "absorb"):
-        raise ConfigError(f"model.boson_boundary は stay か absorb にしてください（今の値: {m['boson_boundary']!r}）")
+    if m["boson_boundary"] not in ("stay", "absorb", "absorb_exit", "absorb_walls"):
+        raise ConfigError("model.boson_boundary は stay / absorb / absorb_exit / absorb_walls のどれかにしてください"
+                          f"（今の値: {m['boson_boundary']!r}）")
+    if m["max_bosons"] is not None and not (_INT[0](m["max_bosons"]) and m["max_bosons"] >= 1):
+        raise ConfigError(f"model.max_bosons は 1 以上の整数か null にしてください（今の値: {m['max_bosons']!r}）")
     for k in ("alpha", "delta", "mu"):
         if not 0.0 <= float(m[k]) <= 1.0:
             raise ConfigError(f"model.{k} は 0 以上 1 以下にしてください（今の値: {m[k]!r}）")
