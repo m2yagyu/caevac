@@ -56,7 +56,7 @@ python -m caevac scan configs/scan_kS_mu.yaml           # 全組合せ × n_seed
 python -m caevac scan configs/scan_exit_width.yaml
 python -m caevac scan configs/scan_ks2002_fig5b.yaml    # Kirchner & Schadschneider (2002) 図 5(b) との比較
 # 論文の図の正確な値は validation/ks2002/ks2002_paper_values.csv（arXiv 原稿の図から抽出）
-# 再現計算の結果と，caevac の既定との違い: docs/ks2002_reproduction.md
+# 再現計算の結果と，caevac の既定との違い: docs/ks2002_reproduction.pdf（ソースは .tex）
 
 # --- 可視化・解析（analysis）: 保存された結果を読む ---
 python -m analysis plot     results/<run_dir>            # overview.png（静的FF＋避難完了曲線）

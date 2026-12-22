@@ -1,6 +1,6 @@
 # Kirchner & Schadschneider (2002) にもっとも近い設定．
 # 部屋などは ks2002.yaml と同じで，論文に書かれていない規則を Kirchner (2002) の学位論文の
-# コードと再現計算の結果に合わせている（docs/ks2002_reproduction.md を参照）．
+# コードと再現計算の結果に合わせている（docs/ks2002_reproduction.pdf（ソースは .tex） を参照）．
 # 図 5(b) との差は平均 2% 以内，図 7(a) の alpha への依存性は約 7 割の大きさで再現する．
 name: ks2002_closest
 seed: 1
