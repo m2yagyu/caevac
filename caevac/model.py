@@ -11,7 +11,8 @@
   3. 競合処理: 同じセルを目標にした歩行者が複数いる場合，
        確率 mu で誰も動かない（摩擦），確率 1-mu で一様ランダムに 1 人だけ動く
   4. 移動した歩行者は元のセルにボソンを 1 個置き，その後 D を減衰・拡散させる
-  5. 出口セルに入った歩行者はこのステップの終わりに除去する（避難完了時刻 = このステップ番号）
+  5. 出口セルに入った歩行者はこのステップの終わりに除去する（避難完了時刻 = このステップ番号）．
+     model.exit_trace: true なら，除去する人も出口セルにボソンを 1 個置く（4 の減衰・拡散の前）
 
 並列更新なので，ステップ開始時に占有されていたセルへは（その人が動き去る場合でも）
 入れない．このため 1 列の渋滞では「動く・止まる」が交互になり，出口 1 セルあたりの
@@ -105,6 +106,7 @@ class Simulation:
         self.S = static_field(geom, m["ff_metric"])
         reachable = np.isfinite(self.S)
         self.self_trace = m.get("self_trace", "none")
+        self.exit_trace = bool(m.get("exit_trace", False))
         if self.self_trace not in SELF_TRACE_MODES:
             raise ValueError(f"self_trace が不正です: {self.self_trace}")
         field_cls = TaggedDynamicField if self.self_trace == "exact" else DynamicField
@@ -249,6 +251,15 @@ class Simulation:
             self.ys[winners] = ty[winners]
             self.xs[winners] = tx[winners]
             self.occ[self.ys[winners], self.xs[winners]] = True
+        if self.exit_trace:
+            # 出口セルから外へ出る動きにも足跡を付ける（出口セルにボソンを 1 個置く）．
+            # 他の移動と同じく，置いた後に 1 回減衰・拡散してから次のステップで見られる
+            at_exit = np.nonzero(self.geom.grid[self.ys, self.xs] == EXIT)[0]
+            if len(at_exit):
+                if self.self_trace == "exact":
+                    self.dyn.deposit(self.ys[at_exit], self.xs[at_exit], self.ids[at_exit])
+                else:
+                    self.dyn.deposit(self.ys[at_exit], self.xs[at_exit])
         self.dyn.update(self.rng)
 
         # 出口に入った歩行者を除去

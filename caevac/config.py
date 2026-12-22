@@ -26,6 +26,7 @@ DEFAULTS: dict[str, Any] = {
         "delta": 0.3,                   # ボソン減衰確率
         "mu": 0.0,                      # 摩擦パラメータ（競合時に誰も動かない確率）
         "self_trace": "none",           # 自分の足跡の扱い: none / burstedde / burstedde_clamp / exact
+        "exit_trace": False,            # 出口から出る人も出口セルに足跡を残すか
     },
     "simulation": {
         "max_steps": 10000,
@@ -89,7 +90,7 @@ _TYPES = {
     "name": _STR, "seed": _INT,
     "model.neighborhood": _STR, "model.ff_metric": _STR,
     "model.k_S": _NUM, "model.k_D": _NUM, "model.alpha": _NUM,
-    "model.delta": _NUM, "model.mu": _NUM, "model.self_trace": _STR,
+    "model.delta": _NUM, "model.mu": _NUM, "model.self_trace": _STR, "model.exit_trace": _BOOL,
     "simulation.max_steps": _INT,
     "simulation.record_trajectory": _BOOL, "simulation.record_dynamic_field": _BOOL,
     "output.dir": _STR,

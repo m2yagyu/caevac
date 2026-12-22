@@ -155,3 +155,36 @@ def test_tagged_field_matches_count_field_statistically():
 def test_unknown_mode_is_config_error():
     with pytest.raises(C.ConfigError, match="self_trace"):
         C.from_dict({"model": {"self_trace": "exactly"}})
+
+
+@pytest.mark.parametrize("mode", ["none", "exact"])
+@pytest.mark.parametrize("exit_trace, d_exit", [(False, 0), (True, 1)])
+def test_exit_trace(mode, exit_trace, d_exit):
+    """出口に入って除去される人が，出口セルに足跡を残すかどうか（減衰・拡散なし）．"""
+    cfg = C.from_dict({"model": {"k_S": 50.0, "k_D": 1.0, "alpha": 0.0, "delta": 0.0,
+                                 "self_trace": mode, "exit_trace": exit_trace}})
+    sim = Simulation(G.from_text(corridor(5)), cfg, positions=[(1, 2)])
+    res = sim.run(10)
+    assert res.evacuation_steps == 2
+    D = sim.dyn.D
+    assert D[1, 0] == d_exit           # 出口セル
+    assert D[1, 1] == 1 and D[1, 2] == 1  # 通ってきた床セル
+    assert D.sum() == 2 + d_exit
+
+
+def test_exit_trace_attracts_others_in_exact_mode():
+    """exact でも，避難した人が出口セルに残した足跡は他の人を引き寄せる．"""
+    cfg = C.from_dict({"model": {"k_S": 50.0, "k_D": 1.0, "alpha": 0.0, "delta": 0.0,
+                                 "self_trace": "exact", "exit_trace": True}})
+    sim = Simulation(G.from_text(corridor(6)), cfg, positions=[(1, 1), (1, 3)])
+    sim.step()                         # 先頭が出口へ，2 人目は x=2 へ
+    assert sim.n_active == 1 and (sim.ys[0], sim.xs[0]) == (1, 2)
+    sim.step()                         # 2 人目が x=1 へ
+    assert (sim.ys[0], sim.xs[0]) == (1, 1)
+    sim.k_S = 0.0
+    p = sim.transition_probabilities()[0]
+    # 停止: 先頭が x=1 から出るときの足跡 1，左（出口）: 先頭が出口に残した足跡 1，
+    # 右: 自分の足跡 1 だけなので除く
+    assert p[STAY] == pytest.approx(E / (2 * E + 1))
+    assert p[LEFT] == pytest.approx(E / (2 * E + 1))
+    assert p[RIGHT] == pytest.approx(1 / (2 * E + 1))

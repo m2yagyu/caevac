@@ -1,5 +1,6 @@
 # KS2002 の図 5(b) との比較: alpha = delta = 0.3，k_S を 3 通りにして k_D を振る．
-# 自分の足跡の扱い（self_trace）4 通りを比べる．計 3 x 9 x 4 x 50 = 5400 回（数十分〜1 時間程度）
+# 自分の足跡の扱い（self_trace）4 通りと，出口に足跡を残すか（exit_trace）を比べる．
+# 計 3 x 9 x 4 x 2 x 50 = 10800 回（12 並列で約 20 分．4 並列ならその 3 倍程度）
 base: ks2002.yaml
 name: scan_ks2002_fig5b
 n_seeds: 50
@@ -9,3 +10,4 @@ parameters:
   model.k_S: [0.4, 1.0, 10.0]
   model.k_D: [0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0]
   model.self_trace: [none, burstedde, burstedde_clamp, exact]
+  model.exit_trace: [false, true]

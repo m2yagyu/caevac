@@ -112,6 +112,7 @@ run.arrays["n_remaining"], run.summary, run.positions_at(10)
 | `model.neighborhood` | `von_neumann` / `moore` |
 | `model.ff_metric` | 静的FFの距離．`moore`（斜め √2）/ `manhattan` / `euclidean`（直線距離．障害物の無い部屋だけ） |
 | `model.self_trace` | 自分の足跡の扱い．`none`（既定）/ `burstedde` / `burstedde_clamp` / `exact` |
+| `model.exit_trace` | `true` なら出口から出る人も出口セルに足跡を残す（既定 `false`） |
 
 ## 出力
 

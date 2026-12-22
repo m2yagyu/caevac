@@ -1,5 +1,5 @@
 # KS2002 の図 7(a) との比較: k_S = 0.4，delta = 0.3，alpha を 3 通りにして k_D を振る．
-# 論文では alpha が大きいほど避難時間が長い．計 3 x 9 x 4 x 50 = 5400 回
+# 論文では alpha が大きいほど避難時間が長い．計 3 x 9 x 4 x 2 x 50 = 10800 回
 base: ks2002.yaml
 name: scan_ks2002_fig7a
 n_seeds: 50
@@ -9,3 +9,4 @@ parameters:
   model.alpha: [0.0, 0.1, 0.3]
   model.k_D: [0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0]
   model.self_trace: [none, burstedde, burstedde_clamp, exact]
+  model.exit_trace: [false, true]
