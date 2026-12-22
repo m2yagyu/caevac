@@ -92,16 +92,14 @@ caevac は，セル・オートマトンのフロアフィールドモデルで�
 Ubuntu のターミナルで実行する．
 \begin{lstlisting}[style=sh]
 sudo apt update
-sudo apt install -y python3 python3-venv python3-pip unzip
+sudo apt install -y python3 python3-venv python3-pip git
 \end{lstlisting}
 
 \subsubsection*{2. コードを Linux 側のホームに置く}
-Windows でダウンロードした zip は \file{/mnt/c/Users/<Windowsのユーザ名>/Downloads/} から見える．
-これを Linux 側のホーム（\file{\textasciitilde}）にコピーして展開する．
+GitHub から \texttt{git clone} で取得する．Linux 側のホーム（\file{\textasciitilde}）で実行すると，\file{\textasciitilde/caevac} ができる．
 \begin{lstlisting}[style=sh]
 cd ~
-cp /mnt/c/Users/<Windowsのユーザ名>/Downloads/caevac.zip .
-unzip caevac.zip
+git clone https://github.com/m2yagyu/caevac.git
 cd caevac
 \end{lstlisting}
 
@@ -125,6 +123,22 @@ pip install -e .               # 計算・可視化・テストに必要なも�
 \item \texttt{error: externally-managed-environment} と出る：仮想環境に入らずに \texttt{pip install} している．\texttt{source .venv/bin/activate} してからやり直す．
 \item \texttt{The virtual environment was not created successfully} と出る：手順1の \texttt{python3-venv} が入っていない．
 \item 新しいターミナルで \texttt{No module named caevac} と出る：仮想環境に入り忘れている．
+\end{itemize}
+\end{note}
+
+\subsubsection*{最新版に更新する}
+修正や機能の追加は GitHub に反映される．\file{caevac} フォルダの中で次を実行すると，手元のコードが最新版になる．
+\begin{lstlisting}[style=sh]
+git pull
+pip install -e .               # 必要なパッケージが増えた場合に備えて（仮想環境の中で）
+python -m pytest -q            # 全テストが通ることを確認
+\end{lstlisting}
+
+\begin{note}[自分の変更と更新がぶつからないように]
+\begin{itemize}[itemsep=0pt,leftmargin=*]
+\item 自分用の設定は，付属のファイルを書き換えずにコピーして別名で作る（例：\texttt{cp configs/room\_single\_exit.yaml configs/my\_room.yaml}）．
+\item コードを改造するときは，先に自分のブランチを作る（\texttt{git switch -c my-work}）．更新を取り込むときは \texttt{git switch main}，\texttt{git pull} の後，\texttt{git switch my-work}，\texttt{git merge main} とする．
+\item 計算結果の \file{results/} は git の管理外なので，\texttt{git pull} で消えたり上書きされたりすることはない．
 \end{itemize}
 \end{note}
 

@@ -33,12 +33,16 @@ docs/              マニュアル（PDF と LaTeX ソース）
 ## インストール
 
 ```bash
-# WSL2 / Ubuntu では初回のみ: sudo apt install -y python3-venv python3-pip unzip
+# WSL2 / Ubuntu では初回のみ: sudo apt install -y python3-venv python3-pip git
+git clone https://github.com/m2yagyu/caevac.git
+cd caevac
 python3 -m venv .venv
 source .venv/bin/activate    # ターミナルを開くたびに必要
 pip install -e .             # 計算本体・可視化・テストに必要なものがすべて入る
 python -m pytest -q          # 全テストが通ることを確認
 ```
+
+最新版への更新は `caevac` フォルダで `git pull` を実行する．自分用の設定ファイルは付属のものをコピーして別名で作り，コードを改造するときは自分のブランチ（`git switch -c my-work`）で作業すると，更新とぶつからない．
 
 ## 使い方
 
@@ -130,6 +134,8 @@ run.arrays["n_remaining"], run.summary, run.positions_at(10)
 | `test_floorfield.py` | 距離場（通路，斜め，障害物の回り込み，到達不能），ボソンの保存・減衰率 |
 | `test_trends.py` | 定性的な傾向．k_S↑で避難時間↓，μ↑で避難時間↑，出口幅↑で避難時間↓ |
 | `test_config_scan.py` | 設定の検証とスキャンの動作 |
+| `test_scan_validate.py` | スキャン設定の書き間違いの検出 |
+| `test_aggregate_incomplete.py` | 未完了の試行が aggregate.csv の平均に混ざらないこと |
 | `test_analysis.py` | 保存した結果を analysis で読み込み，図とアニメーションが作れること |
 | `test_separation.py` | 本体と解析が依存し合っていないこと |
 
