@@ -115,11 +115,9 @@ run.arrays["n_remaining"], run.summary, run.positions_at(10)
 | `model.k_S, k_D, alpha, delta, mu` | 感度パラメータ，ボソンの拡散・減衰確率，摩擦 |
 | `model.neighborhood` | `von_neumann` / `moore` |
 | `model.ff_metric` | 静的FFの距離．`moore`（斜め √2）/ `manhattan` / `euclidean`（直線距離．障害物の無い部屋だけ） |
-| `model.self_trace` | 自分の足跡の扱い．`none`（既定）/ `burstedde` / `burstedde_clamp` / `exact` / `last` |
+| `model.self_trace` | 自分の足跡の扱い: `none`（既定）/ `exact`（自分の足跡をすべて除く） |
 | `model.exit_trace` | `true` なら出口から出る人も出口セルに足跡を残す（既定 `false`） |
-| `model.boson_boundary` | 壁・領域外へ拡散する足跡: `stay`（留まる，既定）/ `absorb`（消える）/ `absorb_exit`（出口からのものだけ消える）/ `absorb_walls` |
-| `model.boson_decay` | 足跡の減衰の規則: `binomial`（既定）/ `kirchner_loop`（Kirchner 2002 のコードのループを再現） |
-| `model.max_bosons` | 1 セルの足跡の数の上限（既定 `null` = 上限なし） |
+| （既往研究の再現用） | `self_trace` の `burstedde` / `last` など，`boson_boundary`，`boson_decay`，`max_bosons`．マニュアルの「KS2002 の再現をする場合」を参照 |
 
 ## 出力
 

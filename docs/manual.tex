@@ -1,5 +1,5 @@
 \documentclass[a4paper,11pt]{ltjsarticle}
-\usepackage[noto-otf]{luatexja-preset}
+\usepackage[haranoaji]{luatexja-preset}
 \usepackage{amsmath,amssymb}
 \usepackage{graphicx}
 \usepackage{booktabs,longtable,array}
@@ -262,9 +262,10 @@ room\_obstacle.yaml     & マップファイルを使う例．障害物あり，
 maps/room\_obstacle.txt & 上の例で使うマップ． \\
 scan\_kS\_mu.yaml       & $k_S$ と $\mu$ を変えるスキャン． \\
 scan\_exit\_width.yaml  & 出口幅を変えるスキャン． \\
-ks2002.yaml           & Kirchner \& Schadschneider (2002) と同じ部屋（内側 61×61，出口1セル，1116人，直線距離）． \\
-scan\_ks2002\_fig5b.yaml & 同論文の図5(b) との比較（$k_S$ と $k_D$，自分の足跡の扱い4通り，出口の足跡の有無）． \\
-scan\_ks2002\_fig7a.yaml & 同論文の図7(a) との比較（$\alpha$ と $k_D$，自分の足跡の扱い4通り，出口の足跡の有無）． \\
+ks2002.yaml           & Kirchner \& Schadschneider (2002) と同じ部屋（内側 61×61，出口1セル，1116人，直線距離）．規則は caevac の既定（\ref{sec:ks2002}節）． \\
+ks2002\_closest.yaml  & 同じ部屋で，同論文の結果にもっとも近い規則の組み合わせ（\ref{sec:ks2002}節）． \\
+scan\_ks2002\_fig5b.yaml & 同論文の図5(b) との比較（$k_S$ と $k_D$，自分の足跡の扱い，出口の足跡の有無）． \\
+scan\_ks2002\_fig7a.yaml & 同論文の図7(a) との比較（$\alpha$ と $k_D$，自分の足跡の扱い，出口の足跡の有無）． \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -309,17 +310,14 @@ $D$ が大きい方向へ進みやすくすることで，人が人について�
 
 既定では，自分が残した足跡と他人の足跡を区別しない．そのため，動いた直後の人は自分が今いたセルにも引かれる．
 この扱いは \key{model.self\_trace} で選べる（表\ref{tab:selftrace}）．
-Burstedde ら (2001) は，直前にいたセルの重みに $\exp(-k_D)$ を掛けて自分の足跡を除いている（同論文の式 (5)）．
-ただし同論文の足跡は拡散せず，置いた直後には消えないので，この補正で自分の足跡がちょうど除かれる．
-Kirchner \& Schadschneider (2002) は足跡が拡散・減衰するモデルで，自分の足跡の扱いは書かれていない．
-足跡が拡散・減衰すると，直前に置いた1個が元のセルに残っているとは限らないので，除き方によって結果が変わる．
+足跡は「他の人の流れ」を表すためのものなので，自分の足跡に引き寄せられるのはモデルの意図に反する．
+$k_D$ を大きくする計算では \texttt{exact} を使うことを勧める．既定を \texttt{none} のままにしているのは，過去の結果と比べられるようにするためである．
+既往研究の除き方を再現する値もある（\ref{sec:ks2002}節）．
 既定では，出口セルに入った人はそのステップの終わりに取り除かれ，出口セルには足跡を残さない．
 \key{model.exit\_trace} を \texttt{true} にすると，取り除かれる人も出口セルに足跡を1個残す（出口から外へ出る動きを1回の移動とみなす）．
-出口の足跡は出口の近くの人を出口へ引き寄せる．Burstedde ら (2001) と Kirchner \& Schadschneider (2002) のどちらにも，出口での足跡の扱いは書かれていない．
+出口の足跡は出口の近くの人を出口へ引き寄せる．出口を通る流れも「他の人の流れ」の一部なので，\texttt{exact} と組み合わせて使うことを勧める．
 
-足跡が拡散するとき，行き先が壁や領域の外なら，既定ではその場に留まる（\key{model.boson\_boundary}: \texttt{stay}．足跡の総数は拡散では変わらない）．
-\texttt{absorb} にすると，そのような足跡は消える．Kirchner (2002) の学位論文の付録Dのコードはこの扱いで，出口セルから部屋の外へ向かう足跡も消える．
-\texttt{absorb} では壁の近くで足跡が余分に減るので，$\alpha$ が減衰の役割も兼ねることになる．
+足跡が拡散するとき，行き先が壁や領域の外なら，その場に留まる（足跡の総数は拡散では変わらない）．
 \begin{table}[htbp]
 \centering
 \caption{自分の足跡の扱い（\key{model.self\_trace}）．}\label{tab:selftrace}
@@ -328,10 +326,8 @@ Kirchner \& Schadschneider (2002) は足跡が拡散・減衰するモデルで�
 \normalfont 値 & 意味 \\
 \midrule
 none & 区別しない（既定，v0.1 と同じ）． \\
-burstedde & 直前のステップで動いてきた元のセルの重みに $\exp(-k_D)$ を掛ける（$D$ から1を引くのと同じ．負にもなる）．そのボソンが減衰・拡散でもう無くても掛ける．Burstedde ら (2001) の式 (5) そのもの． \\
-burstedde\_clamp & 上と同じセルの $D$ から1を引くが，0 未満にはしない． \\
 exact & 足跡を1個ずつ持ち主付きで管理し，自分が残した足跡をすべて除いて $D$ を見る．拡散・減衰があっても正確に除ける．足跡の数が多い（$\delta$ が小さい）と計算が少し遅くなる． \\
-last & 直前のステップで自分が残した1個だけを，減衰・拡散の後の今の位置で除く（消えていれば何も除かない）．それより前の自分の足跡は除かない．Kirchner (2002) の学位論文の付録Dに書かれている扱い． \\
+\normalfont その他 & \texttt{burstedde}，\texttt{burstedde\_clamp}，\texttt{last} は既往研究の再現用（\ref{sec:ks2002}節，表\ref{tab:ks2002keys}）． \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -714,13 +710,11 @@ k\_D   & 実数 & 1.0 & 動的フロアフィールドへの感度 $k_D$． \\
 alpha  & 実数 & 0.3 & 足跡の拡散確率 $\alpha$（0〜1）． \\
 delta  & 実数 & 0.3 & 足跡の減衰確率 $\delta$（0〜1）． \\
 mu     & 実数 & 0.0 & 摩擦パラメータ $\mu$（0〜1）． \\
-self\_trace & 文字列 & none & 自分の足跡の扱い．\texttt{none}，\texttt{burstedde}，\texttt{burstedde\_clamp}，\texttt{exact}，\texttt{last} のどれか（表\ref{tab:selftrace}）． \\
+self\_trace & 文字列 & none & 自分の足跡の扱い．\texttt{none}（区別しない）か \texttt{exact}（自分の足跡をすべて除く）（表\ref{tab:selftrace}）． \\
 exit\_trace & 真偽値 & false & \texttt{true} なら，出口から出る人も出口セルに足跡を1個残す． \\
-boson\_boundary & 文字列 & stay & 壁や領域の外へ拡散しようとした足跡の扱い．\texttt{stay}（その場に留まる），\texttt{absorb}（消える），\texttt{absorb\_exit}（出口セルから出ようとしたものだけ消える），\texttt{absorb\_walls}（出口セル以外から出ようとしたものだけ消える）のどれか． \\
-boson\_decay & 文字列 & binomial & 足跡の減衰の規則．\texttt{binomial}（各足跡が独立に確率 $\delta$ で消える）か \texttt{kirchner\_loop}（Kirchner (2002) の学位論文のコードの減衰ループをそのまま再現する．ループの上限が減衰のたびに減るため，足跡の多いセルほど実際の減衰率が $\delta$ より小さくなる）． \\
-max\_bosons & 整数 & null & 1セルの足跡の数の上限（\texttt{null} なら上限なし）．減衰・拡散の後に，上限を超えた分を消す．Kirchner (2002) の学位論文のコードにある \texttt{maxbos}（値は書かれていない）． \\
 \bottomrule
 \end{longtable}
+この他に，既往研究の再現だけに使う項目と値がある（\ref{sec:ks2002}節の表\ref{tab:ks2002keys}）．普段の計算では使わない．
 
 \subsubsection*{\key{simulation}：計算の制御}
 \begin{longtable}{>{\ttfamily}l l >{\ttfamily}l p{0.42\linewidth}}
@@ -959,7 +953,7 @@ python -m pytest -q                       # すべて
 python -m pytest -q tests/test_exact.py   # 1つのファイルだけ
 \end{lstlisting}
 
-\begin{longtable}{>{\ttfamily}l p{0.66\linewidth}}
+\begin{longtable}{>{\ttfamily}l p{0.6\linewidth}}
 \toprule
 \normalfont ファイル & 確認していること \\
 \midrule
@@ -970,7 +964,7 @@ test\_exact.py & 答えが厳密にわかる場合．
 ④ $\mu=0$ の競合の勝者は左右等確率． \\
 test\_invariants.py & どんな計算でも守られるべき性質．人数の保存，1セル1人，壁に入らない，1ステップで近傍より遠くへ跳ばない． \\
 test\_floorfield.py & 距離の計算（通路，斜め，障害物の回り込み，到達できない場所，直線距離と障害物のある部屋でのエラー），足跡の保存と減衰率． \\
-test\_self\_trace.py & 自分の足跡の4通りの扱いで，遷移確率が式どおりになること．出口セルに足跡を残す設定．持ち主付きの足跡の数え上げと，減衰・拡散の統計が個数だけの場と一致すること． \\
+test\_self\_trace.py & 自分の足跡の各扱い（\ref{sec:ks2002}節の再現用の値も含む）で，遷移確率が式どおりになること．出口セルに足跡を残す設定．持ち主付きの足跡の数え上げと，減衰・拡散の統計が個数だけの場と一致すること． \\
 test\_trends.py & 既往研究で知られている傾向．$k_S$ を大きくすると避難時間が短くなる，$\mu$ を大きくすると長くなる，出口を広げると短くなる． \\
 test\_config\_scan.py & 設定の書き間違い（全角文字，字下げ，タブ，知らない項目，型）を分かりやすいメッセージで検出できること．付属の設定ファイルが正しいこと．スキャンが動くこと（並列実行を含む）． \\
 test\_scan\_validate.py & スキャン設定の書き間違い（綴り，必須項目の欠落，リストでない値，範囲外の整数，YAML の書式）の検出．付属のスキャン設定が正しいこと． \\
@@ -998,6 +992,54 @@ test\_separation.py & 計算本体と解析が依存し合っていないこと�
 \end{tip}
 
 %=====================================================================
+\section{KS2002 の再現をする場合}\label{sec:ks2002}
+
+Kirchner \& Schadschneider (2002)（以下 KS2002）の避難時間の図と caevac を比べた結果は，
+\file{docs/ks2002\_reproduction.pdf} にまとめてある．要点は次のとおりである．
+\begin{itemize}[itemsep=2pt]
+\item 静的フロアフィールドだけ（$k_D=0$）なら，caevac の既定の規則で論文と一致する．
+\item 動的フロアフィールドを入れると，論文に書かれていない規則（自分の足跡の除き方，出口の足跡，壁や出口での足跡の消え方，減衰の計算）によって結果が大きく変わる．
+\item 論文にもっとも近い規則の組み合わせは \file{configs/ks2002\_closest.yaml} にある．図5(b) とは平均2\%以内で合う．
+\end{itemize}
+
+この比較のために，Burstedde ら (2001)，KS2002，Kirchner (2002) の学位論文の規則を再現する項目と値を加えた（表\ref{tab:ks2002keys}）．
+これらは既往研究と比べるためだけのもので，\textbf{普段の計算では使わない}．
+物理的に妥当でないもの（学位論文のコードの誤りの再現など）も含まれている．
+どれも既定値のままなら，それ以前と同じ結果になる．
+
+\begin{longtable}{>{\ttfamily}l >{\ttfamily}l >{\raggedright\arraybackslash}p{0.55\linewidth}}
+\caption{既往研究の再現用の項目と値（すべて \key{model} の下に書く）．}\label{tab:ks2002keys} \\
+\toprule
+\normalfont キー & \normalfont 値 & 意味 \\
+\midrule
+\endfirsthead
+\toprule
+\normalfont キー & \normalfont 値 & 意味 \\
+\midrule
+\endhead
+self\_trace & burstedde & 直前のステップで動いてきた元のセルの重みに $\exp(-k_D)$ を掛ける（$D$ から1を引くのと同じ．負にもなる）．そのボソンが減衰・拡散でもう無くても掛ける．Burstedde ら (2001) の式 (5) そのもの．同論文の足跡は拡散せず，置いた直後には消えないので，そこではこの補正で自分の足跡がちょうど除かれる． \\
+self\_trace & burstedde\_clamp & 上と同じセルの $D$ から1を引くが，0 未満にはしない． \\
+self\_trace & last & 直前のステップで自分が残した1個だけを，減衰・拡散の後の今の位置で除く（消えていれば何も除かない）．それより前の自分の足跡は除かない．Kirchner (2002) の学位論文の付録Dに書かれている扱い．ただし KS2002 の結果は \texttt{exact} の方に近い． \\
+\midrule
+boson\_boundary & stay & 壁や領域の外へ拡散しようとした足跡は，その場に留まる（既定）． \\
+boson\_boundary & absorb & そのような足跡は消える．学位論文の付録Dのコードの扱いで，出口セルから部屋の外へ向かう足跡も消える．壁の近くで足跡が余分に減るので，$\alpha$ が減衰の役割も兼ねることになる． \\
+boson\_boundary & absorb\_exit & 出口セルから出ようとした足跡だけ消える． \\
+boson\_boundary & absorb\_walls & 出口セル以外から出ようとした足跡だけ消える．\texttt{absorb\_exit} と比べると，どちらの効果かを切り分けられる．KS2002 の「$\alpha$ が大きいほど遅い」は出口側の効果である． \\
+\midrule
+boson\_decay & binomial & 各足跡が独立に確率 $\delta$ で消える（既定）． \\
+boson\_decay & kirchner\_loop & 学位論文のコードの減衰ループ \texttt{for (j = 0; j < n; j++) if (rand < delta) n -= 1;} をそのまま再現する．ループの上限が減衰のたびに減るため，足跡の多いセルほど実際の減衰率が $\delta$ より小さくなる（$\delta=0.3$ で，足跡20個のセルでは約0.23）．コードの誤りと考えられる． \\
+\midrule
+max\_bosons & \normalfont 整数か null & 1セルの足跡の数の上限（既定 \texttt{null} は上限なし）．減衰・拡散の後に，上限を超えた分を消す．学位論文のコードにある \texttt{maxbos} で，値は書かれていない． \\
+\bottomrule
+\end{longtable}
+
+使い方の例：
+\begin{lstlisting}[style=sh]
+python -m caevac run configs/ks2002_closest.yaml
+python -m caevac scan configs/scan_ks2002_fig5b.yaml
+\end{lstlisting}
+論文の図の正確な値は \file{validation/ks2002/ks2002\_paper\_values.csv} にある（arXiv の原稿の図から取り出したもの）．
+
 \section{よくあるエラーと対処}
 
 \begin{longtable}{p{0.42\linewidth} p{0.52\linewidth}}
@@ -1029,6 +1071,7 @@ mp4 の作成には ffmpeg が必要ですが見つかりません & \texttt{-o}
 \begin{itemize}[itemsep=2pt]
 \item C. Burstedde, K. Klauck, A. Schadschneider, J. Zittartz, ``Simulation of pedestrian dynamics using a two-dimensional cellular automaton'', Physica A \textbf{295}, 507 (2001).
 \item A. Kirchner, A. Schadschneider, ``Simulation of evacuation processes using a bionics-inspired cellular automaton model for pedestrian dynamics'', Physica A \textbf{312}, 260 (2002).
+\item A. Kirchner, ``Modellierung und statistische Physik biologischer und sozialer Systeme'', 学位論文, Universität zu Köln (2002), \url{https://kups.ub.uni-koeln.de/397/}.
 \item A. Kirchner, K. Nishinari, A. Schadschneider, ``Friction effects and clogging in a cellular automaton model for pedestrian dynamics'', Phys. Rev. E \textbf{67}, 056122 (2003).
 \end{itemize}
 
