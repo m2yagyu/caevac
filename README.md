@@ -2,6 +2,8 @@
 
 セル・オートマトンのフロアフィールドモデル（Burstedde et al. 2001; Kirchner & Schadschneider 2002）による歩行者避難シミュレーション．Python + NumPy で書いており，設定ファイルを渡して実行する．計算は再現可能で，検証テストを備えている．
 
+版ごとの変更点と，zip 版（v0.1.0）から移る手順は `CHANGELOG.md` を参照．
+
 詳しい使い方は `docs/caevac_manual.pdf`（ソースは `docs/manual.tex`，LuaLaTeX でコンパイル）を参照．
 
 ## 構成
