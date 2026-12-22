@@ -1,0 +1,37 @@
+# Kirchner & Schadschneider (2002) にもっとも近い設定．
+# 部屋などは ks2002.yaml と同じで，論文に書かれていない規則を Kirchner (2002) の学位論文の
+# コードと再現計算の結果に合わせている（docs/ks2002_reproduction.md を参照）．
+# 図 5(b) との差は平均 2% 以内，図 7(a) の alpha への依存性は約 7 割の大きさで再現する．
+name: ks2002_closest
+seed: 1
+
+geometry:
+  room:
+    width: 61
+    height: 61
+    exits:
+      - {side: top, center: 30, width: 1}
+
+pedestrians:
+  number: 1116
+
+model:
+  neighborhood: von_neumann
+  ff_metric: euclidean
+  k_S: 0.4
+  k_D: 1.0
+  alpha: 0.3
+  delta: 0.3
+  mu: 0.0
+  self_trace: exact            # 自分の足跡はすべて除く（学位論文の記述は last だが，論文の結果は exact に近い）
+  exit_trace: true             # 出口から出る人も出口セルに足跡を残す
+  boson_boundary: absorb       # 壁・部屋の外へ拡散した足跡は消える（学位論文のコード）
+  boson_decay: kirchner_loop   # 学位論文のコードの減衰ループ（誤りを含む）をそのまま再現
+
+simulation:
+  max_steps: 50000
+  record_trajectory: false
+  record_dynamic_field: false
+
+output:
+  dir: results

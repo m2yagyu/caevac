@@ -22,7 +22,7 @@ model:
   alpha: 0.3
   delta: 0.3
   mu: 0.0
-  self_trace: none     # 自分の足跡の扱い: none / burstedde / burstedde_clamp / exact
+  self_trace: none     # 規則はすべて caevac の既定．KS2002 にもっとも近い設定は ks2002_closest.yaml
 
 simulation:
   max_steps: 50000
