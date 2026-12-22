@@ -1,0 +1,33 @@
+# Kirchner & Schadschneider (2002) の部屋: 壁を含めて 63x63（内側 61x61），
+# 上の壁の中央に幅 1 セルの出口，密度 0.3（1116 人），上下左右の近傍，摩擦なし．
+# 静的FFは論文の付録 A と同じ直線距離（euclidean）．
+name: ks2002
+seed: 1
+
+geometry:
+  room:
+    width: 61
+    height: 61
+    exits:
+      - {side: top, center: 30, width: 1}
+
+pedestrians:
+  number: 1116
+
+model:
+  neighborhood: von_neumann
+  ff_metric: euclidean
+  k_S: 0.4
+  k_D: 1.0
+  alpha: 0.3
+  delta: 0.3
+  mu: 0.0
+  self_trace: none     # 自分の足跡の扱い: none / burstedde / burstedde_clamp / exact
+
+simulation:
+  max_steps: 50000
+  record_trajectory: false
+  record_dynamic_field: false
+
+output:
+  dir: results

@@ -52,6 +52,7 @@ python -m caevac run  configs/room_single_exit.yaml
 python -m caevac run  configs/room_single_exit.yaml --set model.k_S=4 --set seed=7
 python -m caevac scan configs/scan_kS_mu.yaml           # 全組合せ × n_seeds 回，並列実行
 python -m caevac scan configs/scan_exit_width.yaml
+python -m caevac scan configs/scan_ks2002_fig5b.yaml    # Kirchner & Schadschneider (2002) 図 5(b) との比較
 
 # --- 可視化・解析（analysis）: 保存された結果を読む ---
 python -m analysis plot     results/<run_dir>            # overview.png（静的FF＋避難完了曲線）
@@ -87,7 +88,7 @@ run.arrays["n_remaining"], run.summary, run.positions_at(10)
 
 1. 各歩行者について，近傍（von Neumann 4 方向＋停止，または Moore 8 方向＋停止）への遷移確率を計算する．
    $p_{ij} \propto \exp(-k_S S_{ij})\,\exp(k_D D_{ij})\,(1-n_{ij})\,\xi_{ij}$
-   - $S$：静的FF．最寄り出口までの距離で，障害物を回り込む距離を Dijkstra 法で求める．
+   - $S$：静的FF．最寄り出口までの距離．`moore` と `manhattan` では障害物を回り込む距離を Dijkstra 法で求め，`euclidean` では直線距離を使う．
    - $D$：動的FF（ボソン数）．
    - $n$：ステップ開始時の占有．
    - $\xi$：壁なら 0．
@@ -109,7 +110,8 @@ run.arrays["n_remaining"], run.summary, run.positions_at(10)
 | `pedestrians.number` / `density` / `region` | 人数または密度，配置する領域 `[y0,y1,x0,x1]` |
 | `model.k_S, k_D, alpha, delta, mu` | 感度パラメータ，ボソンの拡散・減衰確率，摩擦 |
 | `model.neighborhood` | `von_neumann` / `moore` |
-| `model.ff_metric` | 静的FFの距離．`moore`（斜め √2）/ `manhattan` |
+| `model.ff_metric` | 静的FFの距離．`moore`（斜め √2）/ `manhattan` / `euclidean`（直線距離．障害物の無い部屋だけ） |
+| `model.self_trace` | 自分の足跡の扱い．`none`（既定）/ `burstedde` / `burstedde_clamp` / `exact` |
 
 ## 出力
 
@@ -132,6 +134,7 @@ run.arrays["n_remaining"], run.summary, run.positions_at(10)
 | `test_exact.py` | 厳密解との一致．自由歩行（L セル → L ステップ）．1 列の渋滞で k 番目が 2k−1 ステップ目に避難．μ=1 で競合が永久に解けない．競合の勝者が等確率 |
 | `test_invariants.py` | 人数保存，1 セル 1 人，壁に入らない，近傍以外へ跳ばない（近傍の種類 × μ） |
 | `test_floorfield.py` | 距離場（通路，斜め，障害物の回り込み，到達不能），ボソンの保存・減衰率 |
+| `test_self_trace.py` | 自分の足跡の扱い（4 通り）の遷移確率，持ち主付きボソンの数え上げと統計 |
 | `test_trends.py` | 定性的な傾向．k_S↑で避難時間↓，μ↑で避難時間↑，出口幅↑で避難時間↓ |
 | `test_config_scan.py` | 設定の検証とスキャンの動作 |
 | `test_scan_validate.py` | スキャン設定の書き間違いの検出 |

@@ -77,7 +77,10 @@ def test_friendly_errors(tmp_path, text, msg):
 
 def test_example_configs_are_valid():
     from pathlib import Path
-    for p in (Path(__file__).parents[1] / "configs").glob("room_*.yaml"):
+    paths = [p for p in (Path(__file__).parents[1] / "configs").glob("*.yaml")
+             if not p.name.startswith("scan_")]
+    assert len(paths) >= 3
+    for p in paths:
         C.load(p)
 
 

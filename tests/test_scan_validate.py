@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from caevac import config as C
-from caevac.scan import load_scan_config
+from caevac.scan import build_jobs, load_scan_config
 
 OK = "base: room_single_exit.yaml\nparameters:\n  model.k_S: [1.0, 2.0]\n"
 
@@ -29,4 +29,6 @@ def test_example_scan_configs_are_valid():
     paths = list((Path(__file__).parents[1] / "configs").glob("scan_*.yaml"))
     assert paths
     for p in paths:
-        load_scan_config(p)
+        sc = load_scan_config(p)
+        base, base_dir = C.load(p.parent / sc["base"])
+        build_jobs(sc, base, base_dir)  # 全パラメータ点の設定が正しいこと

@@ -262,6 +262,9 @@ room\_obstacle.yaml     & マップファイルを使う例．障害物あり，
 maps/room\_obstacle.txt & 上の例で使うマップ． \\
 scan\_kS\_mu.yaml       & $k_S$ と $\mu$ を変えるスキャン． \\
 scan\_exit\_width.yaml  & 出口幅を変えるスキャン． \\
+ks2002.yaml           & Kirchner \& Schadschneider (2002) と同じ部屋（内側 61×61，出口1セル，1116人，直線距離）． \\
+scan\_ks2002\_fig5b.yaml & 同論文の図5(b) との比較（$k_S$ と $k_D$，自分の足跡の扱い4通り）． \\
+scan\_ks2002\_fig7a.yaml & 同論文の図7(a) との比較（$\alpha$ と $k_D$，自分の足跡の扱い4通り）． \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -287,16 +290,43 @@ scan\_exit\_width.yaml  & 出口幅を変えるスキャン． \\
 歩行者がどのセルへ動くかは，床に書かれた2種類の「場」で決まる．
 
 \paragraph{静的フロアフィールド $S$}
-出口へ近づくほど大きくなる場．まず各セルから最寄りの出口までの距離 $d_{ij}$（セル単位）を，障害物を回り込む最短距離として Dijkstra 法で求め，
+出口へ近づくほど大きくなる場．まず各セルから最寄りの出口までの距離 $d_{ij}$（セル単位）を求め（既定の \texttt{moore} では，障害物を回り込む最短距離を Dijkstra 法で求める），
 \begin{align}
 S_{ij} = d_{\max} - d_{ij}
 \end{align}
 とする（$d_{\max}$ は歩行可能なセルでの $d$ の最大値）．時間によって変わらない．$S$ が大きい方向ほど出口に近い．
 
+距離の測り方は \key{model.ff\_metric} で選ぶ．\texttt{moore}（既定）は上下左右を1，斜めを $\sqrt2$ として経路の長さを足し合わせる．\texttt{manhattan} は上下左右の歩数だけで数える．
+\texttt{euclidean} は最寄りの出口セルまでの\textbf{直線距離} $\sqrt{(\Delta x)^2+(\Delta y)^2}$ で，Kirchner \& Schadschneider (2002) の付録Aと同じ定義である．
+\texttt{moore} の距離は，真横と真斜め以外の方向で直線距離より長くなる（最大で約8\%）．たとえば出口から右に3，下に2のセルでは，直線距離は $\sqrt{13}\approx3.61$，\texttt{moore} では $1+2\sqrt2\approx3.83$ である（出口セルから斜めに出られない場合はさらに長い）．
+$k_S$ が小さいと，この違いが避難時間に数\%の差として現れる．
+直線距離は壁を回り込まないので，\texttt{euclidean} は床が長方形を隙間なく埋める部屋（中に障害物の無い部屋）でしか使えない．障害物があるとエラーになる．
+
 \paragraph{動的フロアフィールド $D$}
 他の歩行者が残す「足跡」の量（ボソン数，0以上の整数）．歩行者が移動すると元のセルに足跡を1個残す．
 足跡は毎ステップ，確率 $\delta$ で消え（減衰），残ったものは確率 $\alpha$ で上下左右の隣のセルへ移る（拡散）．
 $D$ が大きい方向へ進みやすくすることで，人が人について行く（追従する）行動を表す．
+
+既定では，自分が残した足跡と他人の足跡を区別しない．そのため，動いた直後の人は自分が今いたセルにも引かれる．
+この扱いは \key{model.self\_trace} で選べる（表\ref{tab:selftrace}）．
+Burstedde ら (2001) は，直前にいたセルの重みに $\exp(-k_D)$ を掛けて自分の足跡を除いている（同論文の式 (5)）．
+ただし同論文の足跡は拡散せず，置いた直後には消えないので，この補正で自分の足跡がちょうど除かれる．
+Kirchner \& Schadschneider (2002) は足跡が拡散・減衰するモデルで，自分の足跡の扱いは書かれていない．
+足跡が拡散・減衰すると，直前に置いた1個が元のセルに残っているとは限らないので，除き方によって結果が変わる．
+\begin{table}[htbp]
+\centering
+\caption{自分の足跡の扱い（\key{model.self\_trace}）．}\label{tab:selftrace}
+\begin{tabular}{>{\ttfamily}l p{0.7\linewidth}}
+\toprule
+\normalfont 値 & 意味 \\
+\midrule
+none & 区別しない（既定，v0.1 と同じ）． \\
+burstedde & 直前のステップで動いてきた元のセルの重みに $\exp(-k_D)$ を掛ける（$D$ から1を引くのと同じ．負にもなる）．そのボソンが減衰・拡散でもう無くても掛ける．Burstedde ら (2001) の式 (5) そのもの． \\
+burstedde\_clamp & 上と同じセルの $D$ から1を引くが，0 未満にはしない． \\
+exact & 足跡を1個ずつ持ち主付きで管理し，自分が残した足跡をすべて除いて $D$ を見る．拡散・減衰があっても正確に除ける．足跡の数が多い（$\delta$ が小さい）と計算が少し遅くなる． \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{1ステップの手順}
 全員が同時に動く（\textbf{並列更新}）．
@@ -670,12 +700,13 @@ region  & リスト & null & 配置する範囲 \texttt{[y0, y1, x0, x1]}（\tex
 \normalfont キー & 型 & \normalfont 既定値 & 意味 \\
 \midrule
 neighborhood & 文字列 & von\_neumann & 移動できる近傍．\texttt{von\_neumann}（4方向）か \texttt{moore}（8方向）． \\
-ff\_metric & 文字列 & moore & 静的フロアフィールドの距離の測り方．\texttt{moore}（斜めは $\sqrt2$）か \texttt{manhattan}（上下左右のみ）． \\
+ff\_metric & 文字列 & moore & 静的フロアフィールドの距離の測り方．\texttt{moore}（斜めは $\sqrt2$），\texttt{manhattan}（上下左右のみ），\texttt{euclidean}（直線距離．障害物の無い部屋だけ）のどれか． \\
 k\_S   & 実数 & 2.0 & 静的フロアフィールドへの感度 $k_S$． \\
 k\_D   & 実数 & 1.0 & 動的フロアフィールドへの感度 $k_D$． \\
 alpha  & 実数 & 0.3 & 足跡の拡散確率 $\alpha$（0〜1）． \\
 delta  & 実数 & 0.3 & 足跡の減衰確率 $\delta$（0〜1）． \\
 mu     & 実数 & 0.0 & 摩擦パラメータ $\mu$（0〜1）． \\
+self\_trace & 文字列 & none & 自分の足跡の扱い．\texttt{none}，\texttt{burstedde}，\texttt{burstedde\_clamp}，\texttt{exact} のどれか（表\ref{tab:selftrace}）． \\
 \bottomrule
 \end{longtable}
 
@@ -751,7 +782,7 @@ $\alpha$ & 足跡が広がる速さ．大きいほど足跡がぼやけて広い
 $\delta$ & 足跡が消える速さ．大きいほど足跡がすぐ消え，最近の動きだけが影響する．$\delta=1$ なら足跡は1ステップで消える． \\
 $\mu$ & 競合したときに誰も動けなくなる確率．出口付近での押し合い・譲り合いの失敗を表す．大きいほど出口付近が詰まり，避難は遅くなる． \\
 近傍 & von Neumann では上下左右，Moore ではさらに斜めにも動ける．Moore で斜めに動けるのは，両脇の2セルがどちらも壁でないときだけ（壁の角をすり抜けない）． \\
-距離の測り方 & 静的フロアフィールドの距離．\texttt{moore} の方が空の部屋で直線距離（ユークリッド距離）に近く，等高線が丸くなる．\texttt{manhattan} は菱形になる． \\
+距離の測り方 & 静的フロアフィールドの距離．等しい距離の線は，\texttt{euclidean} で円，\texttt{moore} で八角形，\texttt{manhattan} で菱形になる．既往研究（Kirchner \& Schadschneider 2002）と比べるときは \texttt{euclidean} を使う． \\
 \bottomrule
 \end{longtable}
 
@@ -926,7 +957,8 @@ test\_exact.py & 答えが厳密にわかる場合．
 ③ $\mu=1$ だと競合が永久に解けない．
 ④ $\mu=0$ の競合の勝者は左右等確率． \\
 test\_invariants.py & どんな計算でも守られるべき性質．人数の保存，1セル1人，壁に入らない，1ステップで近傍より遠くへ跳ばない． \\
-test\_floorfield.py & 距離の計算（通路，斜め，障害物の回り込み，到達できない場所），足跡の保存と減衰率． \\
+test\_floorfield.py & 距離の計算（通路，斜め，障害物の回り込み，到達できない場所，直線距離と障害物のある部屋でのエラー），足跡の保存と減衰率． \\
+test\_self\_trace.py & 自分の足跡の4通りの扱いで，遷移確率が式どおりになること．持ち主付きの足跡の数え上げと，減衰・拡散の統計が個数だけの場と一致すること． \\
 test\_trends.py & 既往研究で知られている傾向．$k_S$ を大きくすると避難時間が短くなる，$\mu$ を大きくすると長くなる，出口を広げると短くなる． \\
 test\_config\_scan.py & 設定の書き間違い（全角文字，字下げ，タブ，知らない項目，型）を分かりやすいメッセージで検出できること．付属の設定ファイルが正しいこと．スキャンが動くこと（並列実行を含む）． \\
 test\_scan\_validate.py & スキャン設定の書き間違い（綴り，必須項目の欠落，リストでない値，範囲外の整数，YAML の書式）の検出．付属のスキャン設定が正しいこと． \\

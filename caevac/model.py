@@ -6,6 +6,7 @@
      S は出口までの距離（小さいほど出口に近い），S_0 は現在地の値（数値安定化のため
      差を取るだけで確率は変わらない）．n_ij は「ステップ開始時」の占有，ξ_ij は壁で 0．
      現在地（停止）は常に選択可能．
+     model.self_trace で，自分の足跡（ボソン）の扱いを選べる（_SELF_TRACE を参照）．
   2. 確率に従って目標セルを選ぶ（全員同時）
   3. 競合処理: 同じセルを目標にした歩行者が複数いる場合，
        確率 mu で誰も動かない（摩擦），確率 1-mu で一様ランダムに 1 人だけ動く
@@ -22,7 +23,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .floorfield import DynamicField, static_field
+from .floorfield import DynamicField, TaggedDynamicField, static_field
 from .geometry import EXIT, FLOOR, Geometry
 
 _OFFSETS = {
@@ -30,6 +31,16 @@ _OFFSETS = {
     "moore": np.array([(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1),
                        (-1, -1), (-1, 1), (1, -1), (1, 1)]),
 }
+
+
+# 自分の足跡の扱い（model.self_trace）
+#   none            : 区別しない．自分が置いたボソンにも引かれる（v0.1 までの動作）
+#   burstedde       : 直前のステップで移動してきた元のセルの重みに exp(-k_D) を掛ける．
+#                     Burstedde et al. (2001) 式 (5) の補正をそのまま使う（D - 1，負にもなる）．
+#                     そのボソンが減衰・拡散でもう無くても掛ける
+#   burstedde_clamp : 上と同じセルの D から 1 を引くが，0 未満にはしない
+#   exact           : ボソンを持ち主付きで管理し，自分が置いたボソンをすべて除いて D を見る
+SELF_TRACE_MODES = ("none", "burstedde", "burstedde_clamp", "exact")
 
 
 @dataclass
@@ -93,7 +104,15 @@ class Simulation:
 
         self.S = static_field(geom, m["ff_metric"])
         reachable = np.isfinite(self.S)
-        self.dyn = DynamicField(geom.walkable, float(m["alpha"]), float(m["delta"]))
+        self.self_trace = m.get("self_trace", "none")
+        if self.self_trace not in SELF_TRACE_MODES:
+            raise ValueError(f"self_trace が不正です: {self.self_trace}")
+        field_cls = TaggedDynamicField if self.self_trace == "exact" else DynamicField
+        self.dyn = field_cls(geom.walkable, float(m["alpha"]), float(m["delta"]))
+        # 相対位置 (dy, dx) → offsets の番号（近傍に無ければ -1）
+        self._lut = np.full((3, 3), -1, dtype=np.int64)
+        for k, (dy, dx) in enumerate(self.offsets):
+            self._lut[dy + 1, dx + 1] = k
 
         if positions is None:
             positions = place_pedestrians(geom, cfg["pedestrians"], self.rng)
@@ -114,6 +133,10 @@ class Simulation:
         self.occ[self.ys, self.xs] = True
         self.evac_step = np.full(self.n_initial, -1, dtype=np.int64)
         self.t = 0
+        # 直前のステップで移動してきた元のセルの offsets 番号（移動しなかった人は -1）
+        self.prev_k = np.full(self.n_initial, -1, dtype=np.int64)
+        # 歩行者の番号 → 現在の配列上の行（避難済みは -1）．exact で使う
+        self._row_of_id = np.arange(self.n_initial)
 
         # 範囲外参照を避けるため，壁で 1 セル分パディングした配列を用意
         self._walk_pad = np.pad(geom.walkable, 1, constant_values=False)
@@ -124,7 +147,24 @@ class Simulation:
     def n_active(self) -> int:
         return len(self.ids)
 
-    def _choose_targets(self) -> tuple[np.ndarray, np.ndarray]:
+    def _own_counts(self) -> np.ndarray:
+        """(歩行者, 近傍) ごとの，自分が置いたボソンの数（exact 用）．"""
+        own = np.zeros((self.n_active, len(self.offsets)), dtype=np.int64)
+        dyn = self.dyn
+        if len(dyn.owner):
+            row = self._row_of_id[dyn.owner]
+            alive = row >= 0
+            row = row[alive]
+            ry = dyn.by[alive] - self.ys[row]
+            rx = dyn.bx[alive] - self.xs[row]
+            near = (np.abs(ry) <= 1) & (np.abs(rx) <= 1)
+            k = self._lut[ry[near] + 1, rx[near] + 1]
+            ok = k >= 0
+            np.add.at(own, (row[near][ok], k[ok]), 1)
+        return own
+
+    def _logits(self) -> np.ndarray:
+        """(歩行者, 近傍) ごとの log 重み．選べないセルは -inf．"""
         oy, ox = self.offsets[:, 0], self.offsets[:, 1]
         cy = self.ys[:, None] + oy[None, :]
         cx = self.xs[:, None] + ox[None, :]
@@ -147,9 +187,27 @@ class Simulation:
         S_0 = S_c[:, [0]]
         D_pad = np.pad(self.dyn.D, 1)
         D_c = D_pad[py, px]
+        if self.self_trace in ("burstedde", "burstedde_clamp"):
+            r = np.nonzero(self.prev_k >= 0)[0]
+            k = self.prev_k[r]
+            D_c[r, k] -= 1
+            if self.self_trace == "burstedde_clamp":
+                D_c[r, k] = np.maximum(D_c[r, k], 0)
+        elif self.self_trace == "exact":
+            D_c = D_c - self._own_counts()
         with np.errstate(invalid="ignore"):
             logit = -self.k_S * (S_c - S_0) + self.k_D * D_c
-        logit = np.where(valid, logit, -np.inf)
+        return np.where(valid, logit, -np.inf)
+
+    def transition_probabilities(self) -> np.ndarray:
+        """(歩行者, 近傍) ごとの遷移確率．近傍の並びは self.offsets と同じ（[0] は停止）．"""
+        logit = self._logits()
+        w = np.exp(logit - logit.max(axis=1, keepdims=True))
+        return w / w.sum(axis=1, keepdims=True)
+
+    def _choose_targets(self) -> tuple[np.ndarray, np.ndarray]:
+        oy, ox = self.offsets[:, 0], self.offsets[:, 1]
+        logit = self._logits()
         logit -= logit.max(axis=1, keepdims=True)
         w = np.exp(logit)
         cum = np.cumsum(w, axis=1)
@@ -178,8 +236,15 @@ class Simulation:
                 winners = winners[~blocked]
 
         # 移動と痕跡（ボソン）の付与
+        self.prev_k[:] = -1
         if len(winners):
-            self.dyn.deposit(self.ys[winners], self.xs[winners])
+            # 移動後の位置から見た元のセルの向き
+            self.prev_k[winners] = self._lut[self.ys[winners] - ty[winners] + 1,
+                                             self.xs[winners] - tx[winners] + 1]
+            if self.self_trace == "exact":
+                self.dyn.deposit(self.ys[winners], self.xs[winners], self.ids[winners])
+            else:
+                self.dyn.deposit(self.ys[winners], self.xs[winners])
             self.occ[self.ys[winners], self.xs[winners]] = False
             self.ys[winners] = ty[winners]
             self.xs[winners] = tx[winners]
@@ -194,6 +259,9 @@ class Simulation:
             self.occ[self.ys[out], self.xs[out]] = False
             keep = ~out
             self.ids, self.ys, self.xs = self.ids[keep], self.ys[keep], self.xs[keep]
+            self.prev_k = self.prev_k[keep]
+            self._row_of_id[:] = -1
+            self._row_of_id[self.ids] = np.arange(len(self.ids))
         return n_out
 
     def run(self, max_steps: int | None = None) -> Result:

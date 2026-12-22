@@ -71,3 +71,35 @@ def test_dynamic_field_full_decay():
     df.D[:] = 7
     df.update(np.random.default_rng(0))
     assert df.D.sum() == 0
+
+
+def test_euclidean_is_straight_line_distance():
+    g = G.from_text("#####E#####\n" + "#.........#\n" * 6 + "###########")
+    S = static_field(g, "euclidean")
+    assert S[0, 5] == 0.0
+    assert S[3, 8] == pytest.approx(np.hypot(3, 3))
+    assert S[2, 8] == pytest.approx(np.hypot(2, 3))           # 直線距離 √13 ≈ 3.61
+    # moore は経路の長さ．出口セルからは壁の角をすり抜けて斜めに出られないので 3 + √2 ≈ 4.41
+    assert static_field(g, "moore")[2, 8] == pytest.approx(3 + np.sqrt(2))
+    assert np.isinf(S[6, 0])                                   # 壁
+
+
+def test_euclidean_rejects_obstacles():
+    g = G.from_text("#####E#####\n#.........#\n#...##....#\n#.........#\n###########")
+    with pytest.raises(ValueError, match="euclidean"):
+        static_field(g, "euclidean")
+    static_field(g, "moore")  # 他の測り方は使える
+
+
+def test_ks2002_room_shape():
+    """KS2002: 壁を含めて 63×63，内側 61×61，出口 1 セルが壁の中央．"""
+    from caevac import config as C
+    cfg = C.from_dict({"geometry": {"room": {"width": 61, "height": 61,
+                                             "exits": [{"side": "top", "center": 30, "width": 1}]}},
+                       "model": {"ff_metric": "euclidean"}})
+    g = G.build(cfg["geometry"], None)
+    assert g.shape == (63, 63)
+    assert (g.grid == G.FLOOR).sum() == 61 * 61
+    assert list(zip(*np.nonzero(g.is_exit))) == [(0, 31)]
+    S = static_field(g, "euclidean")
+    assert np.isfinite(S[g.walkable]).all()

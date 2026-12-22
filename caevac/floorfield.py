@@ -5,6 +5,8 @@
     Dijkstra 法で求める．metric で隣接の取り方を選ぶ．
       - "manhattan" : 上下左右のみ（各 1）
       - "moore"     : 8 近傍（上下左右 1，斜め √2）．空の部屋ではユークリッド距離に近い
+      - "euclidean" : 最寄り出口セルまでの直線距離（Kirchner & Schadschneider 2002 の付録 A）．
+                      壁を回り込まないので，床が長方形を隙間なく埋める部屋でしか使えない
     壁セルは np.inf．出口セルは 0．
 
 動的フロアフィールド D（Kirchner & Schadschneider 型のボソン模型）:
@@ -20,15 +22,37 @@ import heapq
 
 import numpy as np
 
-from .geometry import Geometry
+from .geometry import FLOOR, Geometry
 
 _VN = [(-1, 0), (1, 0), (0, -1), (0, 1)]
 _DIAG = [(-1, -1), (-1, 1), (1, -1), (1, 1)]
 
 
+def _euclidean_field(geom: Geometry, targets: np.ndarray) -> np.ndarray:
+    floor = geom.grid == FLOOR
+    ys, xs = np.nonzero(floor)
+    if len(ys):
+        box = floor[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+        if not box.all():
+            raise ValueError("ff_metric: euclidean は，床が長方形を隙間なく埋める部屋（中に障害物の無い部屋）"
+                             "でしか使えません．障害物のある部屋では moore か manhattan を使ってください")
+    yy, xx = np.indices(geom.shape)
+    dist = np.full(geom.shape, np.inf)
+    for ty, tx in zip(*np.nonzero(targets)):
+        dist = np.minimum(dist, np.hypot(yy - ty, xx - tx))
+    dist[~geom.walkable] = np.inf
+    return dist
+
+
 def static_field(geom: Geometry, metric: str = "moore",
                  exit_mask: np.ndarray | None = None) -> np.ndarray:
     """最寄り出口までの距離場．exit_mask を与えるとその出口だけを目標にする．"""
+    walk = geom.walkable
+    targets = geom.is_exit if exit_mask is None else (exit_mask & geom.is_exit)
+    if not targets.any():
+        raise ValueError("目標となる出口セルがありません")
+    if metric == "euclidean":
+        return _euclidean_field(geom, targets)
     if metric == "manhattan":
         steps = [(dy, dx, 1.0) for dy, dx in _VN]
     elif metric == "moore":
@@ -37,10 +61,6 @@ def static_field(geom: Geometry, metric: str = "moore",
     else:
         raise ValueError(f"metric が不正です: {metric}")
 
-    walk = geom.walkable
-    targets = geom.is_exit if exit_mask is None else (exit_mask & geom.is_exit)
-    if not targets.any():
-        raise ValueError("目標となる出口セルがありません")
     ny, nx = walk.shape
     dist = np.full((ny, nx), np.inf)
     heap = []
@@ -114,3 +134,51 @@ class DynamicField:
         out[yd, xd] += moving[ys, xs]
         out += part - moving
         return out
+
+
+class TaggedDynamicField:
+    """ボソンを 1 個ずつ（置いた歩行者の番号付きで）持つ動的フロアフィールド．
+
+    model.self_trace: exact のときに使う．減衰・拡散の規則は DynamicField と同じで，
+    各ボソンが独立に確率 delta で消え，残ったものが確率 alpha で上下左右のいずれかへ移る
+    （移動先が壁ならその場に留まる）．D は各セルのボソン数で，DynamicField と同じ分布に従う．
+    ボソンごとに持ち主がわかるので，歩行者ごとに「自分のボソン」を正確に除ける．
+    """
+
+    def __init__(self, walkable: np.ndarray, alpha: float, delta: float):
+        if not (0.0 <= alpha <= 1.0 and 0.0 <= delta <= 1.0):
+            raise ValueError("alpha, delta は [0, 1] の範囲で指定してください")
+        self.walkable = walkable
+        self.alpha = alpha
+        self.delta = delta
+        self.by = np.zeros(0, dtype=np.int64)     # ボソンの位置
+        self.bx = np.zeros(0, dtype=np.int64)
+        self.owner = np.zeros(0, dtype=np.int64)  # 置いた歩行者の番号（初期配置の通し番号）
+
+    @property
+    def D(self) -> np.ndarray:
+        ny, nx = self.walkable.shape
+        return np.bincount(self.by * nx + self.bx, minlength=ny * nx).reshape(ny, nx)
+
+    def deposit(self, ys: np.ndarray, xs: np.ndarray, owners: np.ndarray) -> None:
+        """移動した歩行者の元のセルに，その歩行者のボソンを置く．"""
+        self.by = np.concatenate([self.by, np.asarray(ys, dtype=np.int64)])
+        self.bx = np.concatenate([self.bx, np.asarray(xs, dtype=np.int64)])
+        self.owner = np.concatenate([self.owner, np.asarray(owners, dtype=np.int64)])
+
+    def update(self, rng: np.random.Generator) -> None:
+        if self.delta > 0 and len(self.by):
+            keep = rng.random(len(self.by)) >= self.delta
+            self.by, self.bx, self.owner = self.by[keep], self.bx[keep], self.owner[keep]
+        if self.alpha > 0 and len(self.by):
+            move = rng.random(len(self.by)) < self.alpha
+            d = rng.integers(0, 4, size=len(self.by))
+            dirs = np.array(_VN)
+            ny, nx = self.walkable.shape
+            ty = self.by + np.where(move, dirs[d, 0], 0)
+            tx = self.bx + np.where(move, dirs[d, 1], 0)
+            inside = (ty >= 0) & (ty < ny) & (tx >= 0) & (tx < nx)
+            ok = inside.copy()
+            ok[inside] = self.walkable[ty[inside], tx[inside]]
+            self.by = np.where(ok, ty, self.by)
+            self.bx = np.where(ok, tx, self.bx)

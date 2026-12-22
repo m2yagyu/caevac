@@ -19,12 +19,13 @@ DEFAULTS: dict[str, Any] = {
     },
     "model": {
         "neighborhood": "von_neumann",  # von_neumann (4+停止) / moore (8+停止)
-        "ff_metric": "moore",           # 静的FFの距離: moore / manhattan
+        "ff_metric": "moore",           # 静的FFの距離: moore / manhattan / euclidean
         "k_S": 2.0,                     # 静的FFの感度
         "k_D": 1.0,                     # 動的FFの感度
         "alpha": 0.3,                   # ボソン拡散確率
         "delta": 0.3,                   # ボソン減衰確率
         "mu": 0.0,                      # 摩擦パラメータ（競合時に誰も動かない確率）
+        "self_trace": "none",           # 自分の足跡の扱い: none / burstedde / burstedde_clamp / exact
     },
     "simulation": {
         "max_steps": 10000,
@@ -88,7 +89,7 @@ _TYPES = {
     "name": _STR, "seed": _INT,
     "model.neighborhood": _STR, "model.ff_metric": _STR,
     "model.k_S": _NUM, "model.k_D": _NUM, "model.alpha": _NUM,
-    "model.delta": _NUM, "model.mu": _NUM,
+    "model.delta": _NUM, "model.mu": _NUM, "model.self_trace": _STR,
     "simulation.max_steps": _INT,
     "simulation.record_trajectory": _BOOL, "simulation.record_dynamic_field": _BOOL,
     "output.dir": _STR,
@@ -167,8 +168,11 @@ def validate(cfg: dict) -> None:
     m = cfg["model"]
     if m["neighborhood"] not in ("von_neumann", "moore"):
         raise ConfigError(f"model.neighborhood は von_neumann か moore にしてください（今の値: {m['neighborhood']!r}）")
-    if m["ff_metric"] not in ("moore", "manhattan"):
-        raise ConfigError(f"model.ff_metric は moore か manhattan にしてください（今の値: {m['ff_metric']!r}）")
+    if m["ff_metric"] not in ("moore", "manhattan", "euclidean"):
+        raise ConfigError(f"model.ff_metric は moore / manhattan / euclidean のどれかにしてください（今の値: {m['ff_metric']!r}）")
+    if m["self_trace"] not in ("none", "burstedde", "burstedde_clamp", "exact"):
+        raise ConfigError("model.self_trace は none / burstedde / burstedde_clamp / exact のどれかにしてください"
+                          f"（今の値: {m['self_trace']!r}）")
     for k in ("alpha", "delta", "mu"):
         if not 0.0 <= float(m[k]) <= 1.0:
             raise ConfigError(f"model.{k} は 0 以上 1 以下にしてください（今の値: {m[k]!r}）")
