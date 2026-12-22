@@ -1,0 +1,11 @@
+# k_S と mu の依存性を調べるスキャン
+base: room_single_exit.yaml
+name: scan_kS_mu
+n_seeds: 10
+seed0: 1000
+processes: 4
+overrides:
+  simulation.record_trajectory: false
+parameters:
+  model.k_S: [0.5, 1.0, 2.0, 4.0, 8.0]
+  model.mu: [0.0, 0.3, 0.6]

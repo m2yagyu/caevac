@@ -1,0 +1,14 @@
+# マップファイルを使う例: 障害物のある部屋，出口 2 か所．'P' の位置に歩行者を置く
+name: room_obstacle
+seed: 1
+geometry:
+  map_file: maps/room_obstacle.txt
+pedestrians:
+  density: 0.25
+model:
+  k_S: 3.0
+  k_D: 1.0
+  mu: 0.2
+simulation:
+  record_trajectory: true
+  record_dynamic_field: true

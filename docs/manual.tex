@@ -1,0 +1,974 @@
+\documentclass[a4paper,11pt]{ltjsarticle}
+\usepackage[noto-otf]{luatexja-preset}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs,longtable,array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage[most]{tcolorbox}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric}
+\usepackage[margin=22mm]{geometry}
+\usepackage[hidelinks,pdftitle={caevac 利用マニュアル}]{hyperref}
+
+\definecolor{codebg}{RGB}{246,247,249}
+\definecolor{codeframe}{RGB}{200,205,212}
+\definecolor{keyc}{RGB}{20,80,160}
+\definecolor{cmtc}{RGB}{110,120,130}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single, rulecolor=\color{codeframe},
+  columns=fullflexible, keepspaces=true,
+  breaklines=true, showstringspaces=false,
+  xleftmargin=4pt, xrightmargin=4pt, aboveskip=6pt, belowskip=6pt,
+  commentstyle=\color{cmtc},
+}
+\lstdefinelanguage{yaml}{comment=[l]\#, morestring=[b]"}
+\lstdefinestyle{sh}{language=bash, morecomment=[l]\#}
+
+\newtcolorbox{note}[1][注意]{colback=orange!5, colframe=orange!70!black,
+  fonttitle=\bfseries, title=#1, boxrule=0.6pt, arc=2pt}
+\newtcolorbox{tip}[1][ポイント]{colback=blue!4, colframe=blue!55!black,
+  fonttitle=\bfseries, title=#1, boxrule=0.6pt, arc=2pt}
+
+\newcommand{\file}[1]{\texttt{#1}}
+\newcommand{\key}[1]{\texttt{\textcolor{keyc}{#1}}}
+
+\title{\textbf{caevac 利用マニュアル}\\[4pt]
+\large フロアフィールドモデルによる避難シミュレーション}
+\date{2026年12月（caevac v0.1.0）}
+\author{}
+
+\begin{document}
+\maketitle
+\vspace{-1.5em}
+\tableofcontents
+\newpage
+
+%=====================================================================
+\section{はじめに}
+
+caevac は，セル・オートマトンのフロアフィールドモデルで歩行者の避難をシミュレーションするためのコードである．
+部屋の形，人数，モデルのパラメータを\textbf{設定ファイル}に書き，コマンド1つで計算する．
+計算結果はフォルダに保存され，図やアニメーションはその保存データから別のプログラムで作る．
+
+\begin{center}
+\begin{tikzpicture}[node distance=9mm and 9mm,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=11mm, inner sep=4pt, font=\small},
+  arr/.style={-{Stealth[length=2.2mm]}, thick}]
+\node[box, fill=yellow!15] (cfg) {設定ファイル\\\file{configs/*.yaml}};
+\node[box, fill=blue!10, right=of cfg] (core) {計算本体\\\file{python -m caevac}};
+\node[box, fill=gray!10, right=of core] (res) {計算結果\\\file{results/…/}};
+\node[box, fill=green!12, right=of res] (ana) {可視化・解析\\\file{python -m analysis}};
+\draw[arr] (cfg) -- (core);
+\draw[arr] (core) -- (res);
+\draw[arr] (res) -- (ana);
+\end{tikzpicture}
+\end{center}
+
+このコードは次の3点を大事にして作られている．
+\begin{enumerate}[itemsep=0pt]
+  \item \textbf{再現できること}：計算は確率的だが，乱数の系列はシード（種）で決まる．シードを変えれば別の結果（統計的に独立な試行）が得られ，同じシードなら同じ結果を何度でもやり直せる．多数回計算して平均や分散を取るときは，シードだけを変えて回す（スキャン機能が自動で行う）．計算に使った設定とシードはすべて結果と一緒に保存される．
+  \item \textbf{正しさを確かめられること}：答えがわかっている場合の検証テストがついている．コードを変更したら必ずテストを走らせる．
+  \item \textbf{計算と解析を分けること}：計算本体（\file{caevac/}）は計算して保存するだけ．図や解析は \file{analysis/} が保存ファイルを読んで行う．
+\end{enumerate}
+
+%=====================================================================
+\section{環境の準備}
+
+\subsection{必要なもの}
+\begin{itemize}[itemsep=0pt]
+  \item WSL2 の Ubuntu（22.04 以降を想定）．macOS や他の Linux でも同じように使える．
+  \item Python 3.9 以上（Ubuntu 22.04 は 3.10，24.04 は 3.12 が標準で入っている）．
+  \item NumPy，PyYAML（計算本体），matplotlib，imageio-ffmpeg（可視化），pytest（テスト）．以下の手順ですべて自動的に入る．
+  \item mp4 のアニメーションに使う ffmpeg は imageio-ffmpeg に同梱されているので，別に入れる必要はない．
+\end{itemize}
+
+\subsection{インストール（WSL2 の Ubuntu）}
+\subsubsection*{1. 必要なパッケージを入れる（初回のみ）}
+Ubuntu のターミナルで実行する．
+\begin{lstlisting}[style=sh]
+sudo apt update
+sudo apt install -y python3 python3-venv python3-pip unzip
+\end{lstlisting}
+
+\subsubsection*{2. コードを Linux 側のホームに置く}
+Windows でダウンロードした zip は \file{/mnt/c/Users/<Windowsのユーザ名>/Downloads/} から見える．
+これを Linux 側のホーム（\file{\textasciitilde}）にコピーして展開する．
+\begin{lstlisting}[style=sh]
+cd ~
+cp /mnt/c/Users/<Windowsのユーザ名>/Downloads/caevac.zip .
+unzip caevac.zip
+cd caevac
+\end{lstlisting}
+
+\begin{note}[作業は Linux 側のフォルダで]
+\file{/mnt/c/...}（Windows 側のフォルダ）の中で計算すると，ファイルの読み書きが非常に遅くなる．
+コードも結果も Linux 側のホーム（\file{\textasciitilde/caevac} など）に置くこと．
+\end{note}
+
+\subsubsection*{3. 仮想環境を作ってインストールする}
+\begin{lstlisting}[style=sh]
+python3 -m venv .venv          # 仮想環境を作る（初回のみ）
+source .venv/bin/activate      # 仮想環境に入る（ターミナルを開くたびに必要）
+pip install -e .               # 計算・可視化・テストに必要なものがすべて入る
+\end{lstlisting}
+仮想環境に入ると，プロンプトの先頭に \file{(.venv)} と表示される．
+この状態では \texttt{python} と \texttt{pip} がこの仮想環境のものになる（仮想環境の外では \texttt{python3} と打つ必要がある）．
+\file{-e} は「編集可能モード」で，コードを書き換えると再インストールなしで反映される．
+
+\begin{note}[よくあるつまずき]
+\begin{itemize}[itemsep=0pt,leftmargin=*]
+\item \texttt{error: externally-managed-environment} と出る：仮想環境に入らずに \texttt{pip install} している．\texttt{source .venv/bin/activate} してからやり直す．
+\item \texttt{The virtual environment was not created successfully} と出る：手順1の \texttt{python3-venv} が入っていない．
+\item 新しいターミナルで \texttt{No module named caevac} と出る：仮想環境に入り忘れている．
+\end{itemize}
+\end{note}
+
+\subsubsection*{4. 結果を Windows で見る}
+WSL のターミナルで次を実行すると，今いるフォルダが Windows のエクスプローラーで開く．
+画像（png）や動画（mp4，gif）は Windows 側のアプリでそのまま開ける．
+\begin{lstlisting}[style=sh]
+explorer.exe .
+\end{lstlisting}
+VS Code を使う場合は，WSL のターミナルで \texttt{code .} とすると WSL 上のフォルダを開ける（拡張機能「WSL」が必要）．
+
+\subsection{動作確認}
+\begin{lstlisting}[style=sh]
+python -m pytest -q
+\end{lstlisting}
+最後に \file{44 passed} のように表示され，\file{failed} が無ければ準備完了である．
+
+%=====================================================================
+\section{クイックスタート}
+
+\subsection{1回計算する}
+\begin{lstlisting}[style=sh]
+python -m caevac run configs/room_obstacle.yaml
+\end{lstlisting}
+画面に結果の要約（避難完了時間など）が表示され，\file{results/room\_obstacle\_<日時>/} に結果が保存される．
+
+\subsection{図とアニメーションを作る}
+\begin{lstlisting}[style=sh]
+python -m analysis plot    results/room_obstacle_20261201-114945
+python -m analysis animate results/room_obstacle_20261201-114945 --dynamic
+\end{lstlisting}
+フォルダ名は実行した日時によって変わる（Tab キーで補完すると楽）．
+\file{plot} は静的フロアフィールドと避難完了曲線の図（\file{overview.png}，図\ref{fig:overview}），
+\file{animate} はアニメーション（図\ref{fig:frame}）を同じフォルダに作る．通常は \file{animation.mp4} になる（ffmpeg が使えない環境では自動的に \file{animation.gif}）．
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.95\linewidth]{fig/overview.png}
+\caption{\file{analysis plot} の出力例．左：出口までの距離 $d$（静的フロアフィールドは $S = d_{\max} - d$．灰色は壁，赤は出口）．右：避難完了人数の時間変化．}
+\label{fig:overview}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.5\linewidth]{fig/frame.png}
+\caption{アニメーションの1コマ（\file{--dynamic} 指定）．青い丸が歩行者（1人が1セルを占める．丸の直径はセルの0.8倍），緑が出口，橙色のぼかしが動的フロアフィールド（足跡）．濃いほど足跡が多い．}
+\label{fig:frame}
+\end{figure}
+
+\subsection{パラメータを変えて多数回計算する}
+\begin{lstlisting}[style=sh]
+python -m caevac scan configs/scan_kS_mu.yaml
+python -m analysis plotscan results/scan_kS_mu_<日時> --x model.k_S --hue model.mu
+\end{lstlisting}
+$k_S$ を5通り，$\mu$ を3通り，それぞれ乱数シードを変えて10回ずつ（計150回）計算し，平均と標準誤差をグラフにする（図\ref{fig:scan}）．
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.6\linewidth]{fig/scan.png}
+\caption{\file{analysis plotscan} の出力例．避難完了ステップ数の $k_S$ 依存性（$\mu$ ごと，10試行の平均 $\pm$ 標準誤差）．}
+\label{fig:scan}
+\end{figure}
+
+%=====================================================================
+\section{フォルダとファイルの構成}
+
+\begin{lstlisting}
+caevac/                  <- 展開したフォルダ（プロジェクトのルート）
+|-- pyproject.toml         インストール設定
+|-- README.md              簡単な説明
+|-- caevac/                計算本体（パッケージ）
+|-- analysis/              可視化・解析（パッケージ）
+|-- configs/               設定ファイルとマップ
+|   `-- maps/
+|-- tests/                 テスト
+`-- results/               計算結果（実行すると作られる）
+\end{lstlisting}
+
+\subsection{計算本体 \file{caevac/}}
+\begin{center}
+\begin{tabular}{>{\ttfamily}l p{0.68\linewidth}}
+\toprule
+\normalfont ファイル & 役割 \\
+\midrule
+geometry.py   & 空間（セル格子）を作る．矩形の部屋の自動生成と，テキストのマップファイルの読み込み． \\
+floorfield.py & 静的フロアフィールド（出口までの距離 $d$）の計算と，動的フロアフィールド（足跡）の更新． \\
+model.py      & モデル本体．歩行者の初期配置と，1ステップの更新規則（\texttt{Simulation} クラス）． \\
+config.py     & 設定ファイルの読み込み．\textbf{すべてのパラメータの既定値}（\texttt{DEFAULTS}）がここにある． \\
+io.py         & 計算の実行と結果の保存．要約（避難時間，流出率）の計算． \\
+scan.py       & パラメータスキャン（多数回計算と集計）． \\
+cli.py        & コマンド \texttt{python -m caevac run / scan} の処理． \\
+\_\_init\_\_.py & パッケージの目印とバージョン番号． \\
+\_\_main\_\_.py & \texttt{python -m caevac} の入口．通常は触らない． \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{可視化・解析 \file{analysis/}}
+\begin{center}
+\begin{tabular}{>{\ttfamily}l p{0.68\linewidth}}
+\toprule
+\normalfont ファイル & 役割 \\
+\midrule
+load.py     & 保存された結果の読み込み（\texttt{load\_run}，\texttt{load\_scan}）． \\
+plots.py    & 静的フロアフィールド，避難完了曲線，スキャン結果の図． \\
+animate.py  & 軌跡からアニメーション（mp4 / gif）を作る． \\
+units.py    & ステップ・セルから秒・メートルへの換算係数（\texttt{sec\_per\_step}，\texttt{m\_per\_cell}）． \\
+\_\_main\_\_.py & コマンド \texttt{python -m analysis plot / animate / plotscan} の処理． \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{設定ファイル \file{configs/}}
+\begin{center}
+\begin{tabular}{>{\ttfamily}l p{0.6\linewidth}}
+\toprule
+\normalfont ファイル & 内容 \\
+\midrule
+room\_single\_exit.yaml & 基準ケース．30×30セルの部屋，右壁中央に幅2セルの出口，密度0.3． \\
+room\_obstacle.yaml     & マップファイルを使う例．障害物あり，出口2か所． \\
+maps/room\_obstacle.txt & 上の例で使うマップ． \\
+scan\_kS\_mu.yaml       & $k_S$ と $\mu$ を変えるスキャン． \\
+scan\_exit\_width.yaml  & 出口幅を変えるスキャン． \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{テスト \file{tests/}}
+各テストの内容は\ref{sec:test}節で説明する．
+
+\begin{note}[計算と解析を分けるルール]
+\file{caevac/} の中に図を描くコードや解析のコードを書いてはいけない．
+新しい解析は \file{analysis/} に追加するか，保存ファイルを読む別のスクリプトやノートブックとして書く．
+\file{analysis/} から \file{caevac} を import してもいけない（保存ファイルだけを読む）．
+このルールが守られているかはテスト \file{test\_separation.py} で自動的に確認される．
+\end{note}
+
+%=====================================================================
+\section{モデルの説明}\label{sec:model}
+
+\subsection{空間と歩行者}
+空間を一辺 $0.4\,\mathrm{m}$（既定値）の正方形セルに分ける．各セルは\textbf{壁}・\textbf{床}・\textbf{出口}のいずれかで，1つのセルには最大1人しか入れない．
+時間は離散的なステップで進み，1ステップで歩行者は最大1セル移動する．計算はすべてステップ数とセル数で行い，秒やメートルへの換算は解析のときに行う（\ref{sec:units}節）．
+
+\subsection{2つのフロアフィールド}
+歩行者がどのセルへ動くかは，床に書かれた2種類の「場」で決まる．
+
+\paragraph{静的フロアフィールド $S$}
+出口へ近づくほど大きくなる場．まず各セルから最寄りの出口までの距離 $d_{ij}$（セル単位）を，障害物を回り込む最短距離として Dijkstra 法で求め，
+\begin{align}
+S_{ij} = d_{\max} - d_{ij}
+\end{align}
+とする（$d_{\max}$ は歩行可能なセルでの $d$ の最大値）．時間によって変わらない．$S$ が大きい方向ほど出口に近い．
+
+\paragraph{動的フロアフィールド $D$}
+他の歩行者が残す「足跡」の量（ボソン数，0以上の整数）．歩行者が移動すると元のセルに足跡を1個残す．
+足跡は毎ステップ，確率 $\delta$ で消え（減衰），残ったものは確率 $\alpha$ で上下左右の隣のセルへ移る（拡散）．
+$D$ が大きい方向へ進みやすくすることで，人が人について行く（追従する）行動を表す．
+
+\subsection{1ステップの手順}
+全員が同時に動く（\textbf{並列更新}）．
+
+\begin{enumerate}
+\item \textbf{遷移確率の計算}．歩行者が隣のセル $(i,j)$ へ移る確率を
+\begin{align}
+p_{ij} = N \exp\bigl(k_S S_{ij} + k_D D_{ij}\bigr) \bigl(1-n_{ij}\bigr) \xi_{ij}
+\end{align}
+とする．ここで
+\begin{itemize}[itemsep=0pt]
+  \item $n_{ij}$：ステップ開始時にそのセルに人がいれば1，いなければ0
+  \item $\xi_{ij}$：壁なら0，そうでなければ1
+  \item $N$：候補全体の確率の和が1になるようにする規格化定数
+\end{itemize}
+候補は今いるセル（その場に留まる）と近傍のセルである．留まる選択は常に可能．
+
+\begin{tip}[コードでの扱い]
+コードは $S$ ではなく距離 $d$ を保存している（\file{result.npz} の \texttt{static\_field}，図\ref{fig:overview}左）．
+$S_{ij} = d_{\max} - d_{ij}$ を代入すると
+\begin{align}
+\exp\bigl(k_S S_{ij}\bigr) = e^{k_S d_{\max}} \exp\bigl(-k_S d_{ij}\bigr)
+\end{align}
+となり，定数 $e^{k_S d_{\max}}$ は規格化定数 $N$ に吸収される．
+そのためコードでは $\exp(-k_S d_{ij})$ で計算しているが，遷移確率は上の式とまったく同じである．
+論文によって $S$ の定義（距離の逆数を使うなど）が異なる場合があるので，比較するときは定義を確認すること．
+\end{tip}
+\item \textbf{目標セルの選択}．各歩行者が確率に従って目標セルを1つ選ぶ．
+\item \textbf{競合の解決}．同じセルを2人以上が選んだ場合，確率 $\mu$ で\textbf{全員が動かない}（摩擦）．確率 $1-\mu$ でその中から等確率に1人だけが動き，残りはその場に留まる．
+\item \textbf{移動と足跡}．動いた人は元のセルに足跡を1個残す．その後，$D$ を減衰・拡散させる．
+\item \textbf{出口での除去}．出口セルに入った人は，そのステップの終わりに取り除く（避難完了）．
+\end{enumerate}
+
+\begin{center}
+\begin{tikzpicture}[scale=0.55]
+\begin{scope}
+\foreach \x/\y in {1/0,0/1,1/1,2/1,1/2} \fill[blue!15] (\x,\y) rectangle ++(1,1);
+\fill[blue!45] (1,1) rectangle ++(1,1);
+\draw[step=1, gray] (0,0) grid (3,3);
+\node[below] at (1.5,-0.2) {\small von Neumann（4方向＋停止）};
+\end{scope}
+\begin{scope}[xshift=10cm]
+\fill[blue!15] (0,0) rectangle (3,3);
+\fill[blue!45] (1,1) rectangle ++(1,1);
+\draw[step=1, gray] (0,0) grid (3,3);
+\node[below] at (1.5,-0.2) {\small Moore（8方向＋停止）};
+\end{scope}
+\end{tikzpicture}
+\end{center}
+
+\begin{note}[並列更新の性質]
+「ステップ開始時に人がいたセル」には，その人がこのステップで動き去る場合でも入れない．
+そのため1列に詰まった行列は「動く・止まる」を交互に繰り返し，出口1セルから出られるのは最大で2ステップに1人になる．
+これはこのモデルの性質であり，バグではない（テスト \file{test\_exact.py} で確認している）．
+\end{note}
+
+\subsection{実時間・実寸法への換算}\label{sec:units}
+\textbf{計算本体は「ステップ数」と「セル数」だけで動き，秒やメートルを知らない}．
+実時間・実寸法への換算は解析側（\file{analysis/units.py}）で，次の2つの係数を使って行う．
+\begin{center}
+\begin{tabular}{>{\ttfamily}l l l}
+\toprule
+\normalfont 係数 & 意味 & 既定値 \\
+\midrule
+sec\_per\_step & 1ステップあたりの時間 & $0.3\,\mathrm{s/step}$ \\
+m\_per\_cell   & セルの一辺の長さ     & $0.4\,\mathrm{m/cell}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+ステップ数 $N_\mathrm{step}$ の時刻 $t$ と，セル数 $N_\mathrm{cell}$ の長さ $L$ は
+\begin{align}
+t &= N_\mathrm{step} \times \texttt{sec\_per\_step} \\
+L &= N_\mathrm{cell} \times \texttt{m\_per\_cell}
+\end{align}
+で求める．既定値では，1ステップに1セル進むときの速さ（自由歩行速度）は
+\begin{align}
+v = \frac{0.4\,\mathrm{m}}{0.3\,\mathrm{s}} \approx 1.33\,\mathrm{m/s}
+\end{align}
+に相当する．
+係数を変えても計算結果（ステップ数）は変わらず，秒やメートルに直した値だけが変わる．
+コマンドでは \texttt{--sec-per-step}，\texttt{--m-per-cell} で指定できる（\ref{sec:analysis}節）．
+
+%=====================================================================
+\section{設定ファイルの書き方}
+
+この節では，設定ファイルとは何か，1行ずつ何を意味しているか，自分の設定ファイルをどう作るかを順に説明する．
+すべての項目の一覧は\ref{sec:allkeys}節にある．
+
+\subsection{設定ファイルとは}
+シミュレーションを1回行うには，「どんな部屋で」「何人が」「どんな性格（パラメータ）で」避難するかを決める必要がある．
+これらの条件を書いておくテキストファイルが\textbf{設定ファイル}である．
+
+計算は
+\begin{lstlisting}[style=sh]
+python -m caevac run configs/my_room.yaml
+\end{lstlisting}
+のように，設定ファイルの名前を渡して実行する．プログラムはこのファイルを読んで条件を決め，計算する．
+\textbf{条件を変えたいときはプログラムではなく設定ファイルを書き換える}，というのが基本の使い方である．
+
+設定ファイルは \textbf{YAML}（ヤムル）という書式で書く．拡張子は \file{.yaml}．
+中身はただのテキストなので，VS Code などのエディタで開いて編集できる．
+
+\subsection{最初の例を1行ずつ読む}
+次は，最小限の設定ファイルの例である．行頭の番号は説明のために付けたもので，ファイルには書かない．
+\begin{lstlisting}[language=yaml, numbers=left, numberstyle=\tiny\color{cmtc}]
+name: my_first_run
+seed: 1
+geometry:
+  room:
+    width: 20
+    height: 15
+    exits:
+      - {side: right, center: 7, width: 2}
+pedestrians:
+  number: 100
+\end{lstlisting}
+
+\subsubsection*{1行目　\key{name: my\_first\_run}}
+この計算につける\textbf{名前}．結果を保存するフォルダの名前に使われる．
+例えば上の例では，計算結果が \file{results/my\_first\_run\_20261201-153012/} のようなフォルダに保存される（後ろの数字は実行した日付と時刻）．
+\textbf{計算の中身には一切影響しない}．あとで見返したときに何の計算かわかるよう，内容がわかる名前をつけるとよい
+（例：\texttt{exit2\_density03}，\texttt{obstacle\_test}）．
+フォルダ名になるので，\textbf{半角英数字とアンダースコア（\_）だけ}を使うのが安全である（日本語や空白は避ける）．
+
+\subsubsection*{2行目　\key{seed: 1}}
+\textbf{乱数シード}（乱数の種）．このシミュレーションでは，次のような場面で乱数（サイコロ）を使っている．
+\begin{itemize}[itemsep=0pt]
+  \item 最初に歩行者をどのセルに置くか
+  \item 各歩行者が毎ステップどの方向へ動くか（確率 $p_{ij}$ に従ってサイコロを振る）
+  \item 2人が同じセルを狙ったとき，どちらが入るか，または2人とも止まるか
+  \item 足跡が消えるか，隣に広がるか
+\end{itemize}
+コンピュータの乱数は，シードという整数から計算で作られる「決まった数の並び」である．
+そのため\textbf{シードが同じなら毎回まったく同じサイコロの目が出て，結果も完全に同じ}になる．
+シードを変えると別のサイコロの目になり，\textbf{同じ条件で偶然だけが違う別の試行}になる．
+\begin{itemize}[itemsep=0pt]
+  \item 同じ結果をもう一度見たい（アニメーションを作り直したい，先生に見せたい）→ 同じシードで実行する．
+  \item 偶然によるばらつきを調べたい（平均を取りたい）→ シードだけを変えて何度も実行する（スキャン機能で自動化できる）．
+\end{itemize}
+シードは 0 以上の整数なら何でもよい．値の大小に意味はない（1 と 2 の結果は「似ている」わけではない）．
+
+\subsubsection*{3〜8行目　\key{geometry}：部屋の形}
+\key{geometry}（ジオメトリ，形）は空間の設定のまとまりである．
+4行目以降が\textbf{半角スペース2つ}だけ右にずれている（字下げ）のは，「これらは geometry の中身である」という意味である．
+\begin{itemize}[itemsep=2pt]
+  \item 4行目 \key{room:}：壁で囲まれた長方形の部屋を自動で作る．
+  \item 5行目 \key{width: 20}：部屋の\textbf{内側}の横幅が20セル．1セル 0.4\,m なので $20 \times 0.4 = 8\,\mathrm{m}$．
+  \item 6行目 \key{height: 15}：部屋の内側の縦幅が15セル（6\,m）．
+  \item 7行目 \key{exits:}：出口のリスト．次の行から出口を1つずつ書く．
+  \item 8行目：出口を1つ定義している．行頭の \texttt{- }（ハイフンと半角スペース）は「リストの1つ目」という意味．
+    \begin{itemize}[itemsep=0pt]
+      \item \texttt{side: right}：右の壁に出口を開ける（\texttt{left}，\texttt{top}，\texttt{bottom} も使える）．
+      \item \texttt{center: 7}：壁に沿って，部屋の内側を0から数えて7番目のセルを出口の中心にする．
+      \item \texttt{width: 2}：出口の幅は2セル（0.8\,m）．
+    \end{itemize}
+\end{itemize}
+部屋の周りには壁が1セル分自動で付き，出口はその壁の一部を開けて作られる．図\ref{fig:room}に小さな部屋の例を示す．
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[scale=0.55]
+  % 8x6 grid: interior x=1..6, y=1..4 ; exit at x=7, y=2,3
+  \foreach \x in {0,...,7} \foreach \y in {0,...,5} {
+    \pgfmathtruncatemacro{\wall}{(\x==0 || \x==7 || \y==0 || \y==5) ? 1 : 0}
+    \ifnum\wall=1 \fill[gray!55] (\x,-\y) rectangle ++(1,-1); \fi
+  }
+  \fill[green!55!black!60] (7,-2) rectangle ++(1,-1);
+  \fill[green!55!black!60] (7,-3) rectangle ++(1,-1);
+  \draw[step=1, gray!70] (0,0) grid (8,-6);
+  % grid coordinates
+  \foreach \x in {0,...,7} \node[font=\scriptsize] at (\x+0.5,0.45) {\x};
+  \foreach \y in {0,...,5} \node[font=\scriptsize] at (-0.45,-\y-0.5) {\y};
+  \node[font=\scriptsize] at (4,1.2) {$x$（格子全体の座標）};
+  \node[font=\scriptsize, rotate=90] at (-1.3,-3) {$y$（格子全体の座標）};
+  % interior counting along right side
+  \foreach \k in {0,...,3} \node[font=\scriptsize, blue!70!black] at (8.75,-\k-1.5) {\k};
+  \node[font=\scriptsize, blue!70!black, align=left, anchor=west] at (9.2,-3) {center の数え方\\（右の壁に沿って\\内側を0から）};
+  \draw[thick, |-|] (1,-6.25) -- (7,-6.25);
+  \node[font=\scriptsize] at (4,-6.7) {width: 6（内側）};
+\end{tikzpicture}
+\caption{\texttt{room: \{width: 6, height: 4, exits: [\{side: right, center: 1, width: 2\}]\}} で作られる部屋．
+灰色が自動で付く壁，緑が出口．出口は center: 1 のセルと，その1つ下（幅が偶数のときは番号の大きい側に広がる）の2セル．}
+\label{fig:room}
+\end{figure}
+
+\subsubsection*{9〜10行目　\key{pedestrians}：歩行者}
+\key{pedestrians}（歩行者）の設定のまとまり．
+\key{number: 100} は「100人を部屋の床にランダムに配置する」という意味である．
+どのセルに置かれるかは乱数で決まるので，seed を変えると配置も変わる．
+
+人数の代わりに\textbf{密度}で指定することもできる．
+\begin{lstlisting}[language=yaml]
+pedestrians:
+  density: 0.3     # 床のセルの 30% に人を置く（20×15 = 300 セルなら 90 人）
+\end{lstlisting}
+\key{number} と \key{density} は\textbf{どちらか一方だけ}を書く．
+
+\subsubsection*{書かなかった項目はどうなるか}
+上の例には $k_S$ や $\mu$ などのモデルのパラメータが書かれていない．
+\textbf{書かなかった項目には既定値（デフォルト値）が自動で使われる}（既定値は\ref{sec:allkeys}節の表を参照）．
+変えたい項目だけを書けばよい．例えば $k_S$ を4にしたいなら，次を書き足す．
+\begin{lstlisting}[language=yaml]
+model:
+  k_S: 4.0
+\end{lstlisting}
+実際に使われたすべての値（既定値を含む）は，計算結果のフォルダの \file{config.yaml} に書き出される．
+「この計算で $\mu$ はいくつだったか」を確かめたいときはそのファイルを開けばよい．
+
+\subsection{自分の設定ファイルを作る手順}
+ゼロから書くより，既存のファイルをコピーして書き換えるのが確実である．
+\begin{enumerate}
+\item \textbf{コピーする}．元のファイルは残しておく．
+\begin{lstlisting}[style=sh]
+cp configs/room_single_exit.yaml configs/my_room.yaml
+\end{lstlisting}
+\item \textbf{エディタで開いて書き換える}．例えば \texttt{name} を \texttt{my\_room} に，出口の幅を3に変える．
+\begin{lstlisting}[style=sh]
+code configs/my_room.yaml        # VS Code で開く（nano configs/my_room.yaml でもよい）
+\end{lstlisting}
+\item \textbf{保存して実行する}．
+\begin{lstlisting}[style=sh]
+python -m caevac run configs/my_room.yaml
+\end{lstlisting}
+\item \textbf{確認する}．エラーが出ずに要約が表示されたら成功．結果フォルダの \file{config.yaml} を開き，変えたつもりの値が反映されているかを確認する．
+\end{enumerate}
+
+\begin{tip}[ファイルの名前と管理]
+\begin{itemize}[itemsep=0pt,leftmargin=*]
+\item 条件ごとに別のファイルにする（\file{exit1.yaml}，\file{exit2.yaml}，…）と，どの条件で計算したかが後から追いやすい．
+\item ファイル名も半角英数字とアンダースコアにする．
+\item 設定ファイルは \file{configs/} に置く．マップファイルを使う場合，マップの場所は設定ファイルのあるフォルダから見た相対パスで書く．
+\end{itemize}
+\end{tip}
+
+\subsection{YAML の書き方の決まり}
+\begin{itemize}[itemsep=2pt]
+  \item \key{キー: 値} の形で書く．\textbf{コロン（:）の後には半角スペースが1つ必要}．
+  \item 字下げ（行頭の空白）で「何の中身か」を表す．字下げは\textbf{半角スペース2つ}ずつ．\textbf{タブは使えない}．同じ階層の行は字下げをそろえる．
+  \item \texttt{\#} から行末まではコメント（メモ）で，計算には影響しない．日本語で書いてよい．
+  \item リストは \texttt{[1, 2, 3]} と書くか，各行の先頭に \texttt{- } を付けて書く．
+  \item 数値に単位を付けない．\texttt{width: 20} は○，\texttt{width: 20セル} は×．
+  \item 「値なし」は \texttt{null}．はい／いいえは \texttt{true} / \texttt{false}（小文字）．
+\end{itemize}
+
+\subsubsection*{よくある間違い}
+\begin{center}
+\small\begin{tabular}{l l l}
+\toprule
+間違い（×） & 正しい（○） & 理由 \\
+\midrule
+\texttt{seed:1} & \texttt{seed: 1} & コロンの後に空白が無い \\
+\texttt{seed：1} & \texttt{seed: 1} & 全角のコロン（日本語入力のまま） \\
+\texttt{seed:　1} & \texttt{seed: 1} & 全角スペース（見た目では区別できない） \\
+\texttt{\ \ \ width: 20}（3つ） & \texttt{\ \ \ \ width: 20}（4つ） & 字下げが上下の行とそろっていない \\
+\texttt{k\_S: 2.0}（model の外） & \texttt{model:} の下に字下げして書く & どの項目の中身かが違う \\
+\texttt{K\_S: 2.0} & \texttt{k\_S: 2.0} & 大文字・小文字は区別される \\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{日本語入力をオフにして書く}のが一番の予防策である．
+
+これらの間違いがあると，計算は始まらずに\textbf{エラーメッセージ}が表示される．メッセージを読めば，どこをどう直せばよいかがわかるようになっている．例えば次のように表示される．
+\begin{lstlisting}
+エラー: 設定に知らない項目 'model.K_S' があります．もしかして 'k_S' ですか？
+エラー: 'k_S' は 'model:' の下に字下げして書く項目です
+エラー: geometry.room.width は整数で書いてください（今の値: '20セル'）
+エラー: geometry.room.exits.0.side は left / right / top / bottom のどれかにしてください（今の値: 'rigth'）
+\end{lstlisting}
+書式（YAML）そのものが崩れている場合は，「書式（YAML）が正しくありません」というメッセージの後に，問題が見つかった行番号（\texttt{line 2} など）が表示される．
+その行か，その\textbf{1つ上の行}を確認するとよい．
+
+\subsection{よく使う書き換えの例}
+\subsubsection*{出口を2つにする}
+\begin{lstlisting}[language=yaml]
+geometry:
+  room:
+    width: 30
+    height: 30
+    exits:
+      - {side: right, center: 15, width: 2}   # 1つ目：右の壁の中央
+      - {side: left,  center: 5,  width: 1}   # 2つ目：左の壁の上の方
+\end{lstlisting}
+\texttt{\{ \}} を使わずに次のように書いても同じ意味である．
+\begin{lstlisting}[language=yaml]
+    exits:
+      - side: right
+        center: 15
+        width: 2
+\end{lstlisting}
+
+\subsubsection*{部屋の一部だけに人を置く}
+\begin{lstlisting}[language=yaml]
+pedestrians:
+  number: 100
+  region: [1, 31, 1, 16]   # y が 1〜30，x が 1〜15 の範囲（30×30 の部屋の左半分）
+\end{lstlisting}
+\texttt{region} の座標の数え方は後の注意（座標の数え方）を参照．
+
+\subsubsection*{モデルのパラメータを変える}
+\begin{lstlisting}[language=yaml]
+model:
+  k_S: 4.0      # 出口へ向かう意思を強く
+  k_D: 0.0      # 他人の足跡を無視する
+  mu: 0.5       # 出口での競合で半分の確率で詰まる
+\end{lstlisting}
+
+\subsubsection*{アニメーションを作れるようにする}
+\begin{lstlisting}[language=yaml]
+simulation:
+  record_trajectory: true       # 全員の位置を毎ステップ保存する
+  record_dynamic_field: true    # 足跡も保存する（--dynamic 用）
+\end{lstlisting}
+
+\subsubsection*{障害物のある部屋にする}
+\key{room} の代わりに \key{map\_file} でマップファイルを指定する（\ref{sec:map}節）．
+\begin{lstlisting}[language=yaml]
+geometry:
+  map_file: maps/room_obstacle.txt
+\end{lstlisting}
+
+\subsection{全項目の一覧}\label{sec:allkeys}
+既定値は \file{caevac/config.py} の \texttt{DEFAULTS} で定義されている．
+
+\subsubsection*{全体}
+\begin{longtable}{>{\ttfamily}l l >{\ttfamily}l p{0.48\linewidth}}
+\toprule
+\normalfont キー & 型 & \normalfont 既定値 & 意味 \\
+\midrule
+name & 文字列 & run & 計算の名前．結果フォルダ名の先頭に付く． \\
+seed & 整数 & 0 & 乱数シード．シードを変えると別の試行になる．同じ設定・同じシードなら結果は完全に同じになる． \\
+\bottomrule
+\end{longtable}
+
+\subsubsection*{\key{geometry}：空間（\key{room} か \key{map\_file} のどちらかを指定）}
+\begin{longtable}{>{\ttfamily}l l p{0.58\linewidth}}
+\toprule
+\normalfont キー & 型 & 意味 \\
+\midrule
+room.width  & 整数 & 部屋の内側の横幅 [セル]．周りに壁が1セル自動で付く． \\
+room.height & 整数 & 部屋の内側の縦幅 [セル]． \\
+room.exits  & リスト & 出口のリスト．各要素は次の3項目をもつ． \\
+\quad side   & 文字列 & 出口を置く壁．\texttt{left} / \texttt{right} / \texttt{top} / \texttt{bottom}． \\
+\quad center & 整数 & 壁に沿った出口の中心位置（部屋の内側で0から数える）． \\
+\quad width  & 整数 & 出口の幅 [セル]（既定1）．偶数のときは中心より番号の大きい側に1セル多く広がる． \\
+map\_file & 文字列 & マップファイルのパス（設定ファイルのあるフォルダからの相対パス）．\ref{sec:map}節を参照． \\
+\bottomrule
+\end{longtable}
+
+\subsubsection*{\key{pedestrians}：歩行者の初期配置}
+\begin{longtable}{>{\ttfamily}l l >{\ttfamily}l p{0.48\linewidth}}
+\toprule
+\normalfont キー & 型 & \normalfont 既定値 & 意味 \\
+\midrule
+number  & 整数 & null & 人数．床セル（出口を除く）に一様ランダムに配置する． \\
+density & 実数 & null & 初期密度（0〜1）．床セル数×density 人を配置する．\texttt{number} と同時には指定できない． \\
+region  & リスト & null & 配置する範囲 \texttt{[y0, y1, x0, x1]}（\texttt{y0 <= y < y1}，\texttt{x0 <= x < x1}）．null なら床全体． \\
+\bottomrule
+\end{longtable}
+\texttt{number} も \texttt{density} も null のときは，マップファイルの \texttt{P} の位置に歩行者を置く．
+
+\begin{note}[座標の数え方]
+座標は壁を含めた格子全体で数える．\texttt{y} は上から下，\texttt{x} は左から右に増え，左上の角（壁）が \texttt{(0, 0)} である．
+\key{room} で作った部屋では，内側の床は \texttt{y = 1〜height}，\texttt{x = 1〜width} になる．
+例えば部屋の左半分（width 30 の場合）に配置するなら \texttt{region: [1, 31, 1, 16]} とする．
+一方，出口の \texttt{center} だけは「部屋の内側で0から数える」ので注意すること．
+\end{note}
+
+\subsubsection*{\key{model}：モデルのパラメータ（意味は\ref{sec:param}節）}
+\begin{longtable}{>{\ttfamily}l l >{\ttfamily}l p{0.48\linewidth}}
+\toprule
+\normalfont キー & 型 & \normalfont 既定値 & 意味 \\
+\midrule
+neighborhood & 文字列 & von\_neumann & 移動できる近傍．\texttt{von\_neumann}（4方向）か \texttt{moore}（8方向）． \\
+ff\_metric & 文字列 & moore & 静的フロアフィールドの距離の測り方．\texttt{moore}（斜めは $\sqrt2$）か \texttt{manhattan}（上下左右のみ）． \\
+k\_S   & 実数 & 2.0 & 静的フロアフィールドへの感度 $k_S$． \\
+k\_D   & 実数 & 1.0 & 動的フロアフィールドへの感度 $k_D$． \\
+alpha  & 実数 & 0.3 & 足跡の拡散確率 $\alpha$（0〜1）． \\
+delta  & 実数 & 0.3 & 足跡の減衰確率 $\delta$（0〜1）． \\
+mu     & 実数 & 0.0 & 摩擦パラメータ $\mu$（0〜1）． \\
+\bottomrule
+\end{longtable}
+
+\subsubsection*{\key{simulation}：計算の制御}
+\begin{longtable}{>{\ttfamily}l l >{\ttfamily}l p{0.42\linewidth}}
+\toprule
+\normalfont キー & 型 & \normalfont 既定値 & 意味 \\
+\midrule
+max\_steps & 整数 & 10000 & 最大ステップ数．全員が避難する前にここに達すると「未完了」として終わる． \\
+record\_trajectory & 真偽 & false & 全ステップの全員の位置を保存する．\textbf{アニメーションを作るには true が必要}． \\
+record\_dynamic\_field & 真偽 & false & 全ステップの $D$ を保存する．\texttt{animate --dynamic} に必要．ファイルが大きくなる． \\
+\bottomrule
+\end{longtable}
+
+秒・メートルへの換算係数は設定ファイルには書かない．解析側で指定する（\ref{sec:units}節）．
+
+\subsubsection*{\key{output}}
+\begin{longtable}{>{\ttfamily}l l >{\ttfamily}l p{0.48\linewidth}}
+\toprule
+\normalfont キー & 型 & \normalfont 既定値 & 意味 \\
+\midrule
+dir & 文字列 & results & 結果を保存するフォルダ（実行した場所からの相対パス）． \\
+\bottomrule
+\end{longtable}
+
+\subsection{マップファイル}\label{sec:map}
+長方形でない部屋や障害物のある部屋は，テキストファイルで描く．1文字が1セルを表す．
+\begin{center}
+\begin{tabular}{>{\ttfamily}c l}
+\toprule
+\normalfont 文字 & 意味 \\
+\midrule
+\# & 壁・障害物 \\
+. & 床 \\
+E & 出口 \\
+P & 床＋初期の歩行者（\texttt{number}，\texttt{density} が null のときだけ使われる） \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{lstlisting}
+; ";" で始まる行はコメント
+##########
+#........#
+#..##....E
+#..##....E
+#.....P..#
+##########
+\end{lstlisting}
+\begin{itemize}[itemsep=0pt]
+  \item 外周は壁で囲むこと（囲まれていない床は「外へ出られる」ことにはならず，単に端になる）．
+  \item 出口が少なくとも1つ必要．出口に到達できない場所に歩行者を置くとエラーになる．
+  \item 行の長さが違う場合，足りない部分は壁として扱う．
+\end{itemize}
+
+\subsection{コマンドラインからの一時的な上書き}
+設定ファイルを書き換えずに，一部の値だけ変えて計算できる．キーは「.」でつなぐ．リストの要素は番号（0から）で指定する．
+\begin{lstlisting}[style=sh]
+python -m caevac run configs/room_single_exit.yaml --set model.k_S=4 --set seed=7
+python -m caevac run configs/room_single_exit.yaml --set geometry.room.exits.0.width=3
+\end{lstlisting}
+上書きした値も結果フォルダの \file{config.yaml} に保存されるので，後から何を変えたかがわかる．
+
+%=====================================================================
+\section{パラメータの意味と目安}\label{sec:param}
+
+\begin{longtable}{p{0.16\linewidth} p{0.78\linewidth}}
+\toprule
+パラメータ & 意味と効果 \\
+\midrule
+$k_S$ & 出口へ向かう意思の強さ．大きいほど最短経路を外れなくなり，避難は速くなる．小さい（0に近い）とランダムウォークに近づき，出口を見つけにくくなる．十分大きくすると避難時間はほとんど変わらなくなる（図\ref{fig:scan}）． \\
+$k_D$ & 他人の足跡についていく傾向の強さ．大きいほど人の流れに乗る（列ができやすい）．$k_D=0$ なら動的フロアフィールドは移動に影響しない． \\
+$\alpha$ & 足跡が広がる速さ．大きいほど足跡がぼやけて広い範囲に影響する． \\
+$\delta$ & 足跡が消える速さ．大きいほど足跡がすぐ消え，最近の動きだけが影響する．$\delta=1$ なら足跡は1ステップで消える． \\
+$\mu$ & 競合したときに誰も動けなくなる確率．出口付近での押し合い・譲り合いの失敗を表す．大きいほど出口付近が詰まり，避難は遅くなる． \\
+近傍 & von Neumann では上下左右，Moore ではさらに斜めにも動ける．Moore で斜めに動けるのは，両脇の2セルがどちらも壁でないときだけ（壁の角をすり抜けない）． \\
+距離の測り方 & 静的フロアフィールドの距離．\texttt{moore} の方が空の部屋で直線距離（ユークリッド距離）に近く，等高線が丸くなる．\texttt{manhattan} は菱形になる． \\
+\bottomrule
+\end{longtable}
+
+\begin{tip}[パラメータを調べるときの注意]
+\begin{itemize}[itemsep=0pt,leftmargin=*]
+\item 結果は確率的にばらつく．\textbf{1回の計算で結論を出さず}，シードを変えた複数回の平均と誤差（標準誤差）で比べる．
+1つの条件で何百回も計算したいときは，スキャン設定で \texttt{n\_seeds: 300} のようにすればよい（\texttt{parameters} には値を1つだけ書く）．
+\texttt{runs.csv} に1試行1行で結果が残るので，平均・分散だけでなく分布（ヒストグラム）も調べられる．
+\item 変えるパラメータは1度に1つ（または組合せを系統的に）．どの値を使ったかは結果の \file{config.yaml} に必ず残る．
+\item 秒・メートルへの換算係数（\texttt{sec\_per\_step}，\texttt{m\_per\_cell}）は計算には影響しない．しかし流出率などを実測値と比べるときは，この換算の仮定が結果に直接効くことを意識する．
+\end{itemize}
+\end{tip}
+
+%=====================================================================
+\section{計算結果のファイル}
+
+\subsection{1回の計算 \file{results/<name>\_<日時>/}}
+\begin{center}
+\begin{tabular}{>{\ttfamily}l p{0.7\linewidth}}
+\toprule
+\normalfont ファイル & 内容 \\
+\midrule
+config.yaml  & 実際に使った設定（既定値・上書きを含む完全な形）．\textbf{このファイルを run に渡せば同じ計算をやり直せる}． \\
+geometry.txt & 使った空間（マップ形式）． \\
+result.npz   & 計算結果の配列（下表）．NumPy の \texttt{np.load} で読める． \\
+summary.json & 結果の要約（下表）． \\
+meta.json    & 実行日時，バージョン，Python と NumPy のバージョン，セルの種類を表す番号． \\
+overview.png & \file{analysis plot} で作った図（作った場合のみ）． \\
+animation.mp4 & \file{analysis animate} で作ったアニメーション（作った場合のみ）． \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsubsection*{\file{result.npz} の中身}
+\begin{longtable}{>{\ttfamily\raggedright}p{0.22\linewidth} >{\raggedright}p{0.2\linewidth} p{0.48\linewidth}}
+\toprule
+\normalfont 名前 & 形 & 意味 \\
+\midrule
+grid & (ny, nx) & セルの種類．0 = 壁，1 = 床，2 = 出口． \\
+static\_field & (ny, nx) & 出口までの距離 $d$（$S = d_{\max} - d$）．壁は inf． \\
+n\_remaining & (ステップ数+1,) & 各ステップ終了時の残り人数．\texttt{[0]} は初期人数． \\
+evac\_step & (初期人数,) & 各歩行者が出口に入ったステップ番号．未避難は $-1$． \\
+initial\_positions & (初期人数, 2) & 初期位置 \texttt{[y, x]}． \\
+traj\_step\newline traj\_id\newline traj\_y\newline traj\_x & 1次元 & 軌跡（\texttt{record\_trajectory: true} のとき）．1行が「あるステップ終了時のある歩行者の位置」． \\
+dynamic\_fields & (ステップ数+1, ny, nx) & 各ステップの $D$（\texttt{record\_dynamic\_field: true} のとき）． \\
+\bottomrule
+\end{longtable}
+歩行者の番号（id）は初期配置の順で 0 から振られ，\texttt{evac\_step}，\texttt{initial\_positions}，\texttt{traj\_id} で共通である．
+
+\subsubsection*{\file{summary.json} の項目}
+\begin{longtable}{>{\ttfamily}l p{0.62\linewidth}}
+\toprule
+\normalfont 項目 & 意味 \\
+\midrule
+n\_initial, n\_evacuated & 初期人数，避難できた人数． \\
+completed & 全員が避難できたか（\texttt{max\_steps} 以内に）． \\
+n\_steps & 計算したステップ数． \\
+evacuation\_steps & 全員の避難が完了したステップ数（未完了なら $-1$）． \\
+mean\_evac\_step & 各人の避難ステップの平均． \\
+flow\_10\_90\_per\_step & 定常的な流出率 [人/ステップ]．避難者全体の10\%目から90\%目が出るまでの間の平均（最初と最後の過渡的な部分を除く）．10人以上避難した場合のみ． \\
+\multicolumn{2}{p{0.9\linewidth}}{要約の値はすべてステップ・セル単位である．秒や [人/s] に直すときは \texttt{sec\_per\_step} を使う（例：避難時間 [s] = \texttt{evacuation\_steps} × \texttt{sec\_per\_step}，流出率 [人/s] = \texttt{flow\_10\_90\_per\_step} ÷ \texttt{sec\_per\_step}）．流出率は\textbf{出口全体}の値なので，比流量 [人/m/s] にするにはさらに出口幅 [m] で割る．} \\
+\bottomrule
+\end{longtable}
+
+%=====================================================================
+\section{パラメータスキャン}
+
+\subsection{スキャン設定ファイル}
+\begin{lstlisting}[language=yaml]
+base: room_single_exit.yaml   # 基準の設定（このファイルからの相対パス）
+name: scan_kS_mu
+n_seeds: 10                   # 各パラメータ点での試行回数
+seed0: 1000                   # 試行 i のシード = seed0 + i
+processes: 4                  # 同時に走らせる計算の数（CPUコア数以下）
+overrides:                    # 基準設定の上書き（全試行に共通）
+  simulation.record_trajectory: false
+parameters:                   # 全組合せ（直積）を計算する
+  model.k_S: [0.5, 1.0, 2.0, 4.0, 8.0]
+  model.mu: [0.0, 0.3, 0.6]
+\end{lstlisting}
+\begin{itemize}[itemsep=0pt]
+\item 上の例では 5×3 = 15 点 × 10 回 = 150 回計算する．点の数と回数の積で計算時間が増えるので，最初は少なめで試す．
+\item どのパラメータ点でも同じシード列（1000〜1009）を使う．これにより，点どうしの比較で偶然のばらつきの影響が小さくなる．
+\item 出口幅のようにリストの中にある値は \texttt{geometry.room.exits.0.width} のように番号で指定する（\file{scan\_exit\_width.yaml} を参照）．
+\item スキャンでは軌跡を保存しない（\texttt{overrides} で false にしている）．個々の計算の様子を見たいときは，そのパラメータとシードで \texttt{run} し直す．
+\end{itemize}
+
+\subsection{出力 \file{results/<name>\_<日時>/}}
+\begin{center}
+\begin{tabular}{>{\ttfamily}l p{0.7\linewidth}}
+\toprule
+\normalfont ファイル & 内容 \\
+\midrule
+scan.yaml     & スキャン設定と基準設定（再現用）． \\
+runs.csv      & 1試行1行．パラメータ，シード，\file{summary.json} と同じ項目． \\
+aggregate.csv & パラメータ点ごとの集計．\texttt{n\_runs}，\texttt{n\_completed} と，各項目の \texttt{\_mean}（平均），\texttt{\_std}（標準偏差），\texttt{\_sem}（標準誤差 = 標準偏差/$\sqrt{n}$）． \\
+\bottomrule
+\end{tabular}
+\end{center}
+CSV なので Excel でも開ける．
+
+%=====================================================================
+\section{可視化と解析}\label{sec:analysis}
+
+\subsection{コマンド}
+\begin{longtable}{>{\ttfamily}p{0.36\linewidth} p{0.58\linewidth}}
+\toprule
+\normalfont コマンド & 内容 \\
+\midrule
+plot <run\_dir> & 静的フロアフィールドと避難完了曲線 → \file{overview.png}． \\
+animate <run\_dir> & アニメーション → \file{animation.mp4}（ffmpeg が使えない環境では \file{animation.gif}）．軌跡の保存が必要． \\
+\quad -o a.gif & 出力ファイルを指定（拡張子 \texttt{.mp4} か \texttt{.gif}）． \\
+\quad --fps 10 & 1秒あたりのコマ数． \\
+\quad --every 2 & 2ステップおきに描く（長い計算でファイルを小さくする）． \\
+\quad --dynamic & 動的フロアフィールド（足跡）を重ねる（\texttt{record\_dynamic\_field: true} が必要）． \\
+\quad --grid & セルの境界に薄いグリッド線を引く（1人1セルのモデルであることが見える）． \\
+plotscan <scan\_dir> --x キー & スキャン結果のグラフ（平均±標準誤差）． \\
+\quad --y 項目 & 縦軸（既定は \texttt{evacuation\_steps}）．\texttt{flow\_10\_90\_per\_step} など．ステップ単位の指標は自動で秒・[人/s] に直して描く． \\
+\quad --raw & 秒に直さず，ステップ単位のまま描く． \\
+\multicolumn{2}{l}{\normalfont すべてのコマンドで共通} \\
+\quad --sec-per-step 0.3 & 1ステップあたりの時間 [s]（既定 0.3）． \\
+\quad --m-per-cell 0.4 & セルの一辺 [m]（既定 0.4）． \\
+\quad --hue キー & このパラメータごとに線を分ける． \\
+\bottomrule
+\end{longtable}
+コマンドはすべて \texttt{python -m analysis} の後に続けて書く．
+
+\subsection{Python から使う}
+独自の解析は，Python スクリプトや Jupyter ノートブックで保存ファイルを読んで行う．
+\begin{lstlisting}[language=Python]
+import numpy as np
+import matplotlib.pyplot as plt
+from analysis.load import load_run, load_scan
+
+from analysis.units import Units
+
+run = load_run("results/room_obstacle_20261201-114945")   # 既定の換算係数
+# run = load_run("...", Units(sec_per_step=0.25, m_per_cell=0.4))  # 係数を変える場合
+run.config["model"]["k_S"]          # 使った設定
+run.summary["evacuation_steps"]     # 要約（ステップ単位）
+run.units.time(run.summary["evacuation_steps"])  # 秒に換算
+run.time                            # 各ステップの時刻 [s]（n_remaining と同じ長さ）
+ev = run.arrays["evac_step"]        # 各人の避難ステップ
+ids, ys, xs = run.positions_at(20)  # 20ステップ目の全員の位置
+
+# 例: 避難時間の分布
+plt.hist(run.units.time(ev[ev >= 0]), bins=20)
+plt.xlabel("evacuation time [s]")
+plt.savefig("hist.png")
+
+# スキャン結果: runs と aggregate は辞書のリスト（数値は float）
+runs, agg, scan_cfg = load_scan("results/scan_kS_mu_20261201-114131")
+\end{lstlisting}
+\texttt{run.wall}，\texttt{run.exit} は壁・出口の位置を表す真偽値の配列である．
+
+%=====================================================================
+\section{テスト}\label{sec:test}
+
+\begin{lstlisting}[style=sh]
+python -m pytest -q                       # すべて
+python -m pytest -q tests/test_exact.py   # 1つのファイルだけ
+\end{lstlisting}
+
+\begin{longtable}{>{\ttfamily}l p{0.66\linewidth}}
+\toprule
+\normalfont ファイル & 確認していること \\
+\midrule
+test\_exact.py & 答えが厳密にわかる場合．
+① 1人で通路を歩くと $L$ セルを $L$ ステップで進む．
+② 1列に詰まった $N$ 人では $k$ 番目の人が $2k-1$ ステップ目に避難する．
+③ $\mu=1$ だと競合が永久に解けない．
+④ $\mu=0$ の競合の勝者は左右等確率． \\
+test\_invariants.py & どんな計算でも守られるべき性質．人数の保存，1セル1人，壁に入らない，1ステップで近傍より遠くへ跳ばない． \\
+test\_floorfield.py & 距離の計算（通路，斜め，障害物の回り込み，到達できない場所），足跡の保存と減衰率． \\
+test\_trends.py & 既往研究で知られている傾向．$k_S$ を大きくすると避難時間が短くなる，$\mu$ を大きくすると長くなる，出口を広げると短くなる． \\
+test\_config\_scan.py & 設定の書き間違い（全角文字，字下げ，タブ，知らない項目，型）を分かりやすいメッセージで検出できること．付属の設定ファイルが正しいこと．スキャンが動くこと（並列実行を含む）． \\
+test\_analysis.py & 保存→読み込みで値が一致すること，図とアニメーションが作れること． \\
+test\_separation.py & 計算本体と解析が依存し合っていないこと． \\
+\bottomrule
+\end{longtable}
+
+%=====================================================================
+\section{コードを改造するとき}
+
+\begin{enumerate}
+\item \textbf{改造前にテストが通ることを確認する}．
+\item 新しいパラメータは，まず \file{config.py} の \texttt{DEFAULTS} に既定値を加える．既定値は「今までと同じ動作」になる値にする（例：慣性を入れるなら既定は強さ0）．こうすれば過去の設定ファイルがそのまま使える．
+\item モデルの変更は \file{model.py}（更新規則）や \file{floorfield.py}（場）に，空間の変更は \file{geometry.py} に書く．
+\item \textbf{新しい機能には，それを確かめるテストを追加する}．答えがわかる簡単な状況（1人だけ，1列の通路など）を作り，期待通りの結果になるかを確かめるのが基本．
+\item 最後に全テストを走らせ，すべて通ることを確認する．
+\item 図や解析は \file{analysis/} か別のスクリプトに書く（計算本体には入れない）．
+\end{enumerate}
+
+\begin{tip}[研究ノートとの対応]
+結果フォルダには設定がすべて残るので，研究ノートには「どの結果フォルダ（またはスキャンフォルダ）を見て何を考えたか」を書いておけばよい．
+コードを改造したら，\file{caevac/\_\_init\_\_.py} のバージョン番号を上げておくと，\file{meta.json} から「どの版で計算した結果か」がわかる．
+\end{tip}
+
+%=====================================================================
+\section{よくあるエラーと対処}
+
+\begin{longtable}{p{0.42\linewidth} p{0.52\linewidth}}
+\toprule
+表示されるメッセージ & 原因と対処 \\
+\midrule
+\texttt{No module named caevac}（または analysis） & インストールしていないか，仮想環境に入っていない．\texttt{source .venv/bin/activate} してから実行する． \\
+\texttt{externally-managed-environment} & 仮想環境の外で \texttt{pip install} している．仮想環境に入ってからやり直す． \\
+マップに出口 'E' がありません & マップファイルに \texttt{E} が無い． \\
+出口に到達できない位置に歩行者がいます & 壁で囲まれて出口へ行けない場所がある．マップを確認する． \\
+歩行者 $n$ 人が配置可能セル $m$ を超えています & \texttt{number} が大きすぎるか，\texttt{region} が狭すぎる． \\
+pedestrians.number と density は同時に指定できません & どちらか一方だけを書く． \\
+model.mu は 0 以上 1 以下にしてください & 確率のパラメータ（\texttt{alpha}，\texttt{delta}，\texttt{mu}）が範囲外． \\
+設定に知らない項目 '...' があります & 項目名のつづり間違い（大文字・小文字も区別される）．「もしかして」の候補を確認する． \\
+'...' は '...:' の下に字下げして書く項目です & 字下げを忘れている．示されたまとまりの下に半角スペース2つ下げて書く． \\
+... で書いてください（今の値: ...） & 値の種類（整数，数値，true/false）が違う．全角文字や単位が混ざっていないか確認する． \\
+出口 \{...\} が部屋の範囲外です & 出口の \texttt{center} と \texttt{width} が壁からはみ出している． \\
+軌跡がありません & アニメーションには \texttt{record\_trajectory: true} で計算し直す必要がある． \\
+動的FFがありません & \texttt{--dynamic} には \texttt{record\_dynamic\_field: true} が必要． \\
+mp4 の作成には ffmpeg が必要ですが見つかりません & \texttt{-o} で \texttt{.mp4} を指定したが ffmpeg が無い．\texttt{pip install -e .} をやり直して imageio-ffmpeg が入っているか確認する．または \texttt{.gif} を指定する． \\
+書式（YAML）が正しくありません & 表示された行番号の行と，その1つ上の行を確認する．全角文字，タブ，字下げのずれ，コロンの後の空白． \\
+\texttt{completed: false} & \texttt{max\_steps} 以内に避難が終わらなかった．$k_S$ が極端に小さい，出口が狭い，などが原因．\texttt{max\_steps} を増やす． \\
+\bottomrule
+\end{longtable}
+
+%=====================================================================
+\appendix
+\section{参考文献}
+\begin{itemize}[itemsep=2pt]
+\item C. Burstedde, K. Klauck, A. Schadschneider, J. Zittartz, ``Simulation of pedestrian dynamics using a two-dimensional cellular automaton'', Physica A \textbf{295}, 507 (2001).
+\item A. Kirchner, A. Schadschneider, ``Simulation of evacuation processes using a bionics-inspired cellular automaton model for pedestrian dynamics'', Physica A \textbf{312}, 260 (2002).
+\item A. Kirchner, K. Nishinari, A. Schadschneider, ``Friction effects and clogging in a cellular automaton model for pedestrian dynamics'', Phys. Rev. E \textbf{67}, 056122 (2003).
+\end{itemize}
+
+\end{document}

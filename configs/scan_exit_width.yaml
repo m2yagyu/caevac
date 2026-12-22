@@ -1,0 +1,11 @@
+# 出口幅の依存性: 流出率 flow_10_90_per_step が出口幅にほぼ比例するかを確認する
+# リストの要素は数字で指定できる（exits.0 = 1 番目の出口）
+base: room_single_exit.yaml
+name: scan_exit_width
+n_seeds: 10
+seed0: 2000
+processes: 4
+overrides:
+  simulation.record_trajectory: false
+parameters:
+  geometry.room.exits.0.width: [1, 2, 3, 4, 6, 8]

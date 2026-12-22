@@ -1,0 +1,30 @@
+# 基準ケース: 正方形の部屋（内部 30x30 セル = 12 m x 12 m），右壁中央に幅 2 セルの出口
+name: room_single_exit
+seed: 1
+
+geometry:
+  room:
+    width: 30
+    height: 30
+    exits:
+      - {side: right, center: 15, width: 2}
+
+pedestrians:
+  density: 0.3        # 床セルの 30% に一様ランダム配置
+
+model:
+  neighborhood: von_neumann
+  ff_metric: moore
+  k_S: 2.0
+  k_D: 1.0
+  alpha: 0.3
+  delta: 0.3
+  mu: 0.0
+
+simulation:
+  max_steps: 10000
+  record_trajectory: true
+  record_dynamic_field: false
+
+output:
+  dir: results
