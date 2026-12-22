@@ -60,10 +60,50 @@ def build_jobs(scan_cfg: dict, base_cfg: dict, base_dir: Path):
     return keys, jobs, rows
 
 
+_SCAN_KEYS = {"base", "name", "n_seeds", "seed0", "processes", "overrides", "parameters"}
+
+
+def validate_scan(sc) -> None:
+    """スキャン設定の誤りを見つけたら ConfigError を出す．"""
+    if not isinstance(sc, dict):
+        raise C.ConfigError(f"スキャン設定が 'キー: 値' の形になっていません{C._HINT}")
+    for k in sc:
+        if k not in _SCAN_KEYS:
+            raise C._unknown(k, _SCAN_KEYS)
+    for k in ("base", "parameters"):
+        if k not in sc:
+            raise C.ConfigError(f"スキャン設定に '{k}' がありません")
+    if not isinstance(sc["base"], str):
+        raise C.ConfigError(f"base には基準の設定ファイル名を書いてください（今の値: {sc['base']!r}）")
+    params = sc["parameters"]
+    if not isinstance(params, dict) or not params:
+        raise C.ConfigError("parameters の下に '  model.k_S: [1.0, 2.0]' のように字下げして書いてください")
+    for k, v in params.items():
+        if not isinstance(v, list) or not v:
+            raise C.ConfigError(f"parameters の {k} は [1.0, 2.0] のようにリストで書いてください"
+                                f"（値が 1 つでも [2.0] とする．今の値: {v!r}）")
+    for k in ("n_seeds", "processes"):
+        if k in sc and not (C._INT[0](sc[k]) and sc[k] >= 1):
+            raise C.ConfigError(f"{k} は 1 以上の整数で書いてください（今の値: {sc[k]!r}）{C._HINT}")
+    if "seed0" in sc and not (C._INT[0](sc["seed0"]) and sc["seed0"] >= 0):
+        raise C.ConfigError(f"seed0 は 0 以上の整数で書いてください（今の値: {sc['seed0']!r}）")
+    if sc.get("overrides") is not None and not isinstance(sc["overrides"], dict):
+        raise C.ConfigError("overrides の下には '  simulation.record_trajectory: false' のように字下げして書いてください")
+
+
+def load_scan_config(path: Path) -> dict:
+    try:
+        with open(path, encoding="utf-8") as f:
+            sc = yaml.safe_load(f)
+    except yaml.YAMLError as e:
+        raise C.ConfigError(f"スキャン設定 {path} の書式（YAML）が正しくありません{C._HINT}\n{e}") from None
+    validate_scan(sc)
+    return sc
+
+
 def run_scan(scan_path: str | Path, out_root: str | Path | None = None) -> Path:
     scan_path = Path(scan_path)
-    with open(scan_path, encoding="utf-8") as f:
-        scan_cfg = yaml.safe_load(f)
+    scan_cfg = load_scan_config(scan_path)
     base_cfg, base_dir = C.load(scan_path.parent / scan_cfg["base"])
     for k, v in (scan_cfg.get("overrides") or {}).items():
         C.set_dotted(base_cfg, k, v)
@@ -111,9 +151,11 @@ def aggregate(full: list[dict], keys: list[str]) -> list[dict]:
     for combo, rs in groups.items():
         row = dict(zip(keys, combo))
         row["n_runs"] = len(rs)
-        row["n_completed"] = sum(bool(r["completed"]) for r in rs)
+        done = [r for r in rs if r["completed"]]
+        row["n_completed"] = len(done)
         for m in METRICS:
-            v = np.array([r[m] for r in rs if r.get(m) is not None], dtype=float)
+            # 未完了の試行（evacuation_steps = -1 など）は平均に入れない
+            v = np.array([r[m] for r in done if r.get(m) is not None], dtype=float)
             row[f"{m}_mean"] = float(v.mean()) if len(v) else None
             row[f"{m}_std"] = float(v.std(ddof=1)) if len(v) > 1 else None
             row[f"{m}_sem"] = float(v.std(ddof=1) / np.sqrt(len(v))) if len(v) > 1 else None

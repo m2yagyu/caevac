@@ -795,7 +795,7 @@ dynamic\_fields & (ステップ数+1, ny, nx) & 各ステップの $D$（\texttt
 n\_initial, n\_evacuated & 初期人数，避難できた人数． \\
 completed & 全員が避難できたか（\texttt{max\_steps} 以内に）． \\
 n\_steps & 計算したステップ数． \\
-evacuation\_steps & 全員の避難が完了したステップ数（未完了なら $-1$）． \\
+evacuation\_steps & 全員の避難が完了したステップ数（未完了なら $-1$）．スキャンの集計（\file{aggregate.csv}）では未完了の試行を除く． \\
 mean\_evac\_step & 各人の避難ステップの平均． \\
 flow\_10\_90\_per\_step & 定常的な流出率 [人/ステップ]．避難者全体の10\%目から90\%目が出るまでの間の平均（最初と最後の過渡的な部分を除く）．10人以上避難した場合のみ． \\
 \multicolumn{2}{p{0.9\linewidth}}{要約の値はすべてステップ・セル単位である．秒や [人/s] に直すときは \texttt{sec\_per\_step} を使う（例：避難時間 [s] = \texttt{evacuation\_steps} × \texttt{sec\_per\_step}，流出率 [人/s] = \texttt{flow\_10\_90\_per\_step} ÷ \texttt{sec\_per\_step}）．流出率は\textbf{出口全体}の値なので，比流量 [人/m/s] にするにはさらに出口幅 [m] で割る．} \\
@@ -822,6 +822,7 @@ parameters:                   # 全組合せ（直積）を計算する
 \item 上の例では 5×3 = 15 点 × 10 回 = 150 回計算する．点の数と回数の積で計算時間が増えるので，最初は少なめで試す．
 \item どのパラメータ点でも同じシード列（1000〜1009）を使う．これにより，点どうしの比較で偶然のばらつきの影響が小さくなる．
 \item 出口幅のようにリストの中にある値は \texttt{geometry.room.exits.0.width} のように番号で指定する（\file{scan\_exit\_width.yaml} を参照）．
+\item スキャン設定の書き間違いも，計算を始める前にエラーとして表示される．
 \item スキャンでは軌跡を保存しない（\texttt{overrides} で false にしている）．個々の計算の様子を見たいときは，そのパラメータとシードで \texttt{run} し直す．
 \end{itemize}
 
@@ -833,7 +834,7 @@ parameters:                   # 全組合せ（直積）を計算する
 \midrule
 scan.yaml     & スキャン設定と基準設定（再現用）． \\
 runs.csv      & 1試行1行．パラメータ，シード，\file{summary.json} と同じ項目． \\
-aggregate.csv & パラメータ点ごとの集計．\texttt{n\_runs}，\texttt{n\_completed} と，各項目の \texttt{\_mean}（平均），\texttt{\_std}（標準偏差），\texttt{\_sem}（標準誤差 = 標準偏差/$\sqrt{n}$）． \\
+aggregate.csv & パラメータ点ごとの集計．\texttt{n\_runs}，\texttt{n\_completed} と，各項目の \texttt{\_mean}（平均），\texttt{\_std}（標準偏差），\texttt{\_sem}（標準誤差 = 標準偏差/$\sqrt{n}$）．平均などは \texttt{max\_steps} 以内に完了した試行だけで計算する．\texttt{n\_completed} が \texttt{n\_runs} より小さい点は，完了しやすい試行だけの平均になっているので，\texttt{max\_steps} を増やして計算し直す． \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -914,6 +915,8 @@ test\_invariants.py & どんな計算でも守られるべき性質．人数の�
 test\_floorfield.py & 距離の計算（通路，斜め，障害物の回り込み，到達できない場所），足跡の保存と減衰率． \\
 test\_trends.py & 既往研究で知られている傾向．$k_S$ を大きくすると避難時間が短くなる，$\mu$ を大きくすると長くなる，出口を広げると短くなる． \\
 test\_config\_scan.py & 設定の書き間違い（全角文字，字下げ，タブ，知らない項目，型）を分かりやすいメッセージで検出できること．付属の設定ファイルが正しいこと．スキャンが動くこと（並列実行を含む）． \\
+test\_scan\_validate.py & スキャン設定の書き間違い（綴り，必須項目の欠落，リストでない値，範囲外の整数，YAML の書式）の検出．付属のスキャン設定が正しいこと． \\
+test\_aggregate\_incomplete.py & 未完了の試行が \file{aggregate.csv} の平均に混ざらないこと． \\
 test\_analysis.py & 保存→読み込みで値が一致すること，図とアニメーションが作れること． \\
 test\_separation.py & 計算本体と解析が依存し合っていないこと． \\
 \bottomrule
