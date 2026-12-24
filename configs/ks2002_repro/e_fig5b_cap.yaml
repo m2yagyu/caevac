@@ -1,0 +1,16 @@
+# KS2002 の再現（手順 E，参考）
+# 1 セルの足跡の数の上限（max_bosons）の影響．規則は手順 B の absorb の組（exact，出口の足跡あり，absorb，binomial）．
+# 3 x 9 x 4 x 50 = 5400 試行
+base: ../ks2002.yaml
+name: ks2002_e_fig5b_cap
+n_seeds: 50
+seed0: 1000
+processes: 4
+overrides:
+  model.self_trace: exact
+  model.exit_trace: true
+  model.boson_boundary: absorb
+parameters:
+  model.k_S: [0.4, 1.0, 10.0]
+  model.k_D: [0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0]
+  model.max_bosons: [1, 2, 3, 5]

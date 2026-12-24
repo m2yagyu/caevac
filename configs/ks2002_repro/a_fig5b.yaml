@@ -1,0 +1,13 @@
+# KS2002 の再現（docs/ks2002_reproduction.pdf の「再現計算の詳細な手順」の手順 A）
+# 図 5(b): alpha = delta = 0.3．自分の足跡の扱い 3 通り x 出口の足跡 2 通り（足跡の消え方は stay，減衰は binomial）．
+# 報告書の表 1 の 2〜5 行目．3 x 9 x 6 x 50 = 8100 試行
+base: ../ks2002.yaml
+name: ks2002_a_fig5b
+n_seeds: 50
+seed0: 1000
+processes: 4          # 自分の PC のコア数に合わせて変えてよい（結果は変わらない）
+parameters:
+  model.k_S: [0.4, 1.0, 10.0]
+  model.k_D: [0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0]
+  model.self_trace: [none, burstedde, exact]
+  model.exit_trace: [false, true]

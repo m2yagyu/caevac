@@ -1,0 +1,14 @@
+# KS2002 の再現（手順 B）
+# 図 7(a): b_fig5b.yaml と同じ規則で alpha を変える．2 x 9 x 3 x 50 = 2700 試行
+base: ../ks2002.yaml
+name: ks2002_b_fig7a
+n_seeds: 50
+seed0: 1000
+processes: 4
+overrides:
+  model.self_trace: exact
+  model.exit_trace: true
+parameters:
+  model.alpha: [0.0, 0.1]
+  model.k_D: [0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0]
+  model.boson_boundary: [absorb_walls, absorb_exit, absorb]

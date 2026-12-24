@@ -90,9 +90,9 @@ exact & なし & stay & binomial & 3.8\% & 24.4\% & $-1116$ & $+18$ \\
 exact & あり & stay & binomial & 3.8\% & 4.0\% & $-133$ & $-171$ \\
 exact & あり & absorb\_walls & binomial & 4.4\% & 4.3\% & $-212$ & $-192$ \\
 exact & あり & absorb\_exit & binomial & 1.9\% & 4.6\% & $+512$ & $-17$ \\
-exact & あり & absorb & binomial & 1.8\% & 4.4\% & $+428$ & $-53$ \\
-\textbf{exact} & \textbf{あり} & \textbf{absorb} & \textbf{kirchner\_loop} & \textbf{1.9\%} & \textbf{3.4\%} & \textbf{+727} & \textbf{$-25$} \\
-last（学位論文の記述） & あり & absorb & kirchner\_loop & 4.3\% & 9.3\% & $+895$ & $+25$ \\
+exact & あり & absorb & binomial & 1.8\% & 4.4\% & $+419$ & $-53$ \\
+\textbf{exact} & \textbf{あり} & \textbf{absorb} & \textbf{kirchner\_loop} & \textbf{1.9\%} & \textbf{3.4\%} & \textbf{+730} & \textbf{$-25$} \\
+last（学位論文の記述） & あり & absorb & kirchner\_loop & 4.3\% & 9.4\% & $+874$ & $+25$ \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -135,7 +135,8 @@ $\alpha=0.3$ は論文とよく合うが，$\alpha=0$ の曲線が論文より�
 
 $\alpha=0$ では足跡が動かないので，壁や出口での足跡の消え方は結果に影響しない．
 拡散と関係しない規則だけを確かめられる，もっとも切り分けのよい比較である（図\ref{fig:7b}）．
-$\delta=0.2$ はよく合うが，$\delta=0.3$ で約 4\%，$\delta=0.4$ で約 7\% 論文より長くなる．
+論文にもっとも近い規則の組（exact，kirchner\_loop）で，避難時間が飽和する $k_D\ge4$ での論文との差を平均すると，
+$\delta=0.2$ で約 3\% 短く，$\delta=0.3$ で約 5\%，$\delta=0.4$ で約 8\% 長い．
 論文の避難時間は，caevac より $\delta$ に敏感である．
 
 \section{なぜ合わないのか}
@@ -175,7 +176,7 @@ $\delta=0.3$ のとき，実際の減衰率は足跡が 1 個のセルで 0.29�
 足跡の多いセル（出口の前など）ほど足跡が長く残る．論文の計算がこのコードで行われていたとすると，
 論文の $\delta$ は，書かれている値とは少し違う意味を持つことになる．
 caevac では \key{model.boson\_decay: kirchner\_loop} で再現でき，再現すると $\alpha=0$ の差が縮み，
-$\alpha$ の効果が $+428$ から $+727$ に増えた．
+$\alpha$ の効果が $+419$ から $+730$ に増えた．
 
 \subsection{学位論文の記述と論文の結果の食い違い}
 
@@ -188,7 +189,7 @@ $\alpha$ の効果が $+428$ から $+727$ に増えた．
 \subsection{原因を特定できていない差}
 
 すべての規則を学位論文のコードに合わせても，拡散のない $\alpha=0$ で caevac の避難時間が論文より
-4〜7\% 長く（$\delta=0.3,\ 0.4$），論文の結果ほど $\delta$ に敏感ではない．
+5〜8\% 長く（$\delta=0.3,\ 0.4$，$k_D\ge4$ での平均），論文の結果ほど $\delta$ に敏感ではない．
 拡散と関係しない規則のどこか（足跡を置く・数える・除く段階）に，まだ書かれていない違いがあると
 考えられる．候補としては，出口の足跡を置くタイミング，止まっている人の扱い，減衰と足跡を置く順番
 などがあるが，確かめていない．論文の計算に使われたプログラムそのものが公開されていないので，
@@ -197,7 +198,7 @@ $\alpha$ の効果が $+428$ から $+727$ に増えた．
 \subsection{統計誤差は原因ではない}
 
 caevac の標準誤差は平均の 0.3〜0.4\%，論文の値の取り出し誤差は $\pm4$ ステップ程度である．
-ここで議論している 4〜7\% の差は，どちらよりもはるかに大きい．
+ここで議論している 5〜8\% の差は，どちらよりもはるかに大きい．
 
 \section{KS2002 の設定は妥当か}
 
@@ -269,16 +270,152 @@ KS2002 と比べるときは \key{configs/ks2002\_closest.yaml} を使うこと�
 $k_D$ を大きくする研究では，\key{self\_trace: exact} と \key{exit\_trace: true} を使うことを検討するとよい．
 既定の値を変えると過去の結果と比べられなくなるので，既定は変えていない．
 
-\section{再現の手順}
+\section{再現計算の詳細な手順}
+\label{sec:howto}
+
+この節の手順に従えば，表\ref{tab:rank}，図\ref{fig:5b}〜\ref{fig:7b}，および本文中の数値を自分の計算機で
+作り直せる．乱数のシードを設定ファイルで固定しているので，\textbf{同じ版の caevac なら，
+並列プロセス数や計算機によらず，報告書と同じ数値が 1 ステップの違いもなく得られる}．
+
+\subsection{使うファイル}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}p{52mm}L@{}}
+\toprule
+ファイル & 役割 \\ \midrule
+\nolinkurl{configs/ks2002.yaml} & 部屋，人数，パラメータの基準の設定（規則は caevac の既定）．すべてのスキャンがこれを基にする \\
+\nolinkurl{configs/ks2002_repro/*.yaml} & 再現用のスキャン設定 9 本（表\ref{tab:repro}） \\
+\nolinkurl{configs/ks2002_closest.yaml} & 論文にもっとも近い規則の組で 1 回だけ計算する設定（動きを見るとき用） \\
+\nolinkurl{validation/ks2002/ks2002_paper_values.csv} & 論文の図の値．取り出し方は同じフォルダの \key{README.md} にある \\
+\nolinkurl{validation/ks2002/make_tables.py} & スキャンの結果を集め，表\ref{tab:rank}と図\ref{fig:5b}〜\ref{fig:7b}を作るスクリプト \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{スキャン設定と報告書の対応}
+
+スキャン設定は，比べる規則ごとに手順 A〜E に分けてある（表\ref{tab:repro}）．
+各条件 50 試行，乱数のシードは 1000〜1049 である．
+どのファイルでも，論文の図 5(b) に対応するもの（\key{*\_fig5b}）は $k_S=0.4,\ 1,\ 10$，
+図 7(a) に対応するもの（\key{*\_fig7a}）は $k_S=0.4$ で $\alpha=0,\ 0.1$ を計算する．
+図 7(a) の $\alpha=0.3$ は図 5(b) の $k_S=0.4$ と同じ条件なので，\key{*\_fig5b} の結果を使う．
+$k_D$ はどれも $0,\ 0.5,\ 1,\ 2,\ 3,\ 4,\ 6,\ 8,\ 10$ の 9 通りである．
+
+\begin{table}[htbp]
+\centering
+\caption{再現用のスキャン設定（\key{configs/ks2002\_repro/}）．試行数は 50 試行 $\times$ 条件の数．
+時間は 13 プロセスで計算したときの目安．}
+\label{tab:repro}
+\small
+\begin{tabularx}{\textwidth}{@{}lLrrl@{}}
+\toprule
+ファイル & 振る規則（固定する規則） & 試行数 & 時間 & 報告書 \\ \midrule
+\key{a\_fig5b.yaml} & 自分の足跡 none/burstedde/exact $\times$ 出口の足跡 なし/あり & 8100 & 14 分 & 表\ref{tab:rank} 2〜5 行 \\
+\key{a\_fig7a.yaml} & 同上 & 5400 & 12 分 & 同上 \\
+\key{b\_fig5b.yaml} & 足跡の消え方 absorb\_walls/absorb\_exit/absorb（exact，出口の足跡あり） & 4050 & 4 分 & 表\ref{tab:rank} 6〜8 行，図\ref{fig:5b}，\ref{fig:7a} \\
+\key{b\_fig7a.yaml} & 同上 & 2700 & 4 分 & 同上 \\
+\key{c\_fig5b.yaml} & 自分の足跡 exact/last（出口の足跡あり，absorb，kirchner\_loop） & 2700 & 4 分 & 表\ref{tab:rank} 9〜10 行，図\ref{fig:5b}，\ref{fig:7a} \\
+\key{c\_fig7a.yaml} & 同上 & 1800 & 4 分 & 同上 \\
+\key{d\_fig7b.yaml} & $\delta=0.2/0.3/0.4$ $\times$ 自分の足跡 exact/last $\times$ 減衰 binomial/kirchner\_loop（$\alpha=0$，出口の足跡あり） & 5400 & 9 分 & 図\ref{fig:7b} \\
+\key{e\_fig5b\_cap.yaml} & 1 セルの上限 1/2/3/5（exact，出口の足跡あり，absorb，binomial） & 5400 & 6 分 & 表\ref{tab:rank}の下の段落（参考） \\
+\key{e\_fig7a\_cap.yaml} & 同上 & 3600 & 6 分 & 同上 \\ \midrule
+合計 & & 39150 & 約 60 分 & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+表\ref{tab:rank}の最初の行（none，既定）は手順 A に，「exact，出口の足跡あり，stay」の行も手順 A に含まれる．
+手順 C の exact の組は \key{configs/ks2002\_closest.yaml} と同じ規則である．
+手順 E は結論に使っていないので，省いてもよい．
+
+\subsection{手順}
+
+\paragraph{1. 準備}
+caevac をマニュアルの「環境の準備」の節の手順で \key{git clone} し，仮想環境を作って \key{pip install -e .} しておく
+（作図に使う matplotlib もこれで入る）．以下のコマンドはすべて caevac のフォルダで実行する．
+
+\paragraph{2. 並列プロセス数を決める}
+各スキャン設定の \key{processes} は 4 にしてある．計算機のコア数に合わせて変えてよい
+（結果は変わらず，時間だけが変わる）．4 プロセスなら，表\ref{tab:repro}の時間の約 3 倍かかる．
+
+\paragraph{3. スキャンを実行する}
+次のように 9 本を順に実行する．結果は \key{results/ks2002\_repro/} の下に，
+\key{ks2002\_a\_fig5b\_日時} のような名前のフォルダで保存される．
+\begin{lstlisting}
+for f in configs/ks2002_repro/*.yaml; do
+    .venv/bin/python -m caevac scan "$f" --out results/ks2002_repro
+done
+\end{lstlisting}
+1 本ずつ実行してもよい．例えば手順 C の図 5(b) だけなら次のようにする．
+\begin{lstlisting}
+.venv/bin/python -m caevac scan configs/ks2002_repro/c_fig5b.yaml \
+    --out results/ks2002_repro
+\end{lstlisting}
+途中で止めた場合は，終わっていないスキャンだけを実行し直せばよい．
+
+\paragraph{4. 表と図を作る}
+次のコマンドで，スキャンの結果を集計する．
+\begin{lstlisting}
+.venv/bin/python validation/ks2002/make_tables.py \
+    results/ks2002_repro results/ks2002_repro/tables
+\end{lstlisting}
+同じ名前のスキャンが複数あるときは，いちばん新しいものが使われる．画面に表\ref{tab:rank}と同じ形の表が出て，
+\key{results/ks2002\_repro/tables/} に次のファイルができる．
+\begin{itemize}
+\item \key{table1.csv}：表\ref{tab:rank}（規則の組ごとの図 5(b) と図 7(a) のずれ，$\alpha$ の効果，最小，未完了の試行数）
+\item \key{table\_max\_bosons.csv}：1 セルの上限の影響（手順 E）
+\item \key{fig5b.png}，\key{fig7a.png}，\key{fig7b\_alpha0.png}：図\ref{fig:5b}，\ref{fig:7a}，\ref{fig:7b}
+\end{itemize}
+画面には，図 7(b) の論文との差（$k_D\ge4$ での平均）も出る．
+足りないスキャンがあると，その行に「結果がない」と表示される．
+
+\paragraph{5. 報告書と比べる}
+次の値が出れば，正しく再現できている．
+\begin{center}
+\small
+\begin{tabular}{@{}llllrrrr@{}}
+\toprule
+自分の足跡 & 出口の足跡 & 足跡の消え方 & 減衰 & 図5(b) & 図7(a) & $\alpha$ の効果 & 最小 \\ \midrule
+none & なし & stay & binomial & 20.0\% & 63.4\% & $-1803$ & $+296$ \\
+exact & あり & absorb & kirchner\_loop & 1.9\% & 3.4\% & $+730$ & $-25$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+数値がずれる場合は，(1) スキャン設定の \key{n\_seeds} と \key{seed0} を変えていないか，
+(2) \key{configs/ks2002.yaml} を書き換えていないか，(3) caevac の版（\key{git log} で確かめる）を確認すること．
+未完了の試行数が 0 でない場合は，\key{simulation.max\_steps} に達して避難が終わらなかった試行がある．
+
+\subsection{指標の定義}
+
+\key{make\_tables.py} が計算する指標は次のとおりである（表\ref{tab:rank}の説明と同じ）．
+$T$ は 50 試行の平均の避難時間，$T_{\mathrm{paper}}$ は論文の値である．
+\begin{itemize}
+\item 図 5(b) のずれ：$k_S=0.4,\ 1,\ 10$ と $k_D$ 9 通りの 27 点での $|T/T_{\mathrm{paper}}-1|$ の平均．
+\item 図 7(a) のずれ：$\alpha=0,\ 0.1$ と $k_D$ 9 通りの 18 点での同じ量．
+  $\alpha=0.3$ は図 5(b) の $k_S=0.4$ と重なるので含めない．
+\item $\alpha$ の効果：$k_D=4,\ 6,\ 8,\ 10$ での $T(\alpha=0.3)-T(\alpha=0)$ の平均．
+\item 最小：$k_S=0.4,\ \alpha=0.3$ での $\min\{T(k_D=0.5),\,T(k_D=1)\}-T(k_D=0)$．負なら最小がある．
+  50 試行では，この差の標準誤差は約 18 ステップである．
+\end{itemize}
+
+\subsection{条件を変えて調べるとき}
 
 \begin{itemize}
-\item 論文の値：\key{validation/ks2002/ks2002\_paper\_values.csv}
-\item 基本の設定：\key{configs/ks2002.yaml}（規則はすべて caevac の既定）
-\item もっとも近い設定：\key{configs/ks2002\_closest.yaml}
-\item 比較スキャン：\key{configs/scan\_ks2002\_fig5b.yaml}，\key{configs/scan\_ks2002\_fig7a.yaml} の
-  \key{parameters} に，比べたい規則（\key{model.self\_trace}，\key{model.exit\_trace}，
-  \key{model.boson\_boundary}，\key{model.boson\_decay} など）を加えて実行する．
-  各条件 50 回で，12 プロセスなら 5400 試行が約 10 分である．
+\item \textbf{試行数を増やす}：\key{n\_seeds} を 500 にすれば論文と同じ標本数になる．
+  \key{seed0} を変えなければ，最初の 50 試行は報告書と同じものになる．
+  計算時間は試行数に比例する（手順 A の図 5(b) だけで 13 プロセスでも 2 時間以上）．
+  必要な条件だけを \key{parameters} に残すとよい．
+\item \textbf{別の規則の組を試す}：\key{overrides} に固定する規則を，\key{parameters} に振る規則を書く．
+  書ける項目と値はマニュアルの「KS2002 の再現をする場合」の節にある．
+  \key{make\_tables.py} は \key{scan.yaml} から規則を読むので，新しい組も自動で集計される
+  （表に出す行は，スクリプトの \key{TABLE1} に加える）．
+\item \textbf{動きを見る}：次のように 1 回だけ計算し，マニュアルの手順でアニメーションを作る．
+  この設定ファイルは軌跡を保存しない設定なので，\key{--set} で保存させる．
+\begin{lstlisting}
+.venv/bin/python -m caevac run configs/ks2002_closest.yaml \
+    --set simulation.record_trajectory=true
+\end{lstlisting}
 \end{itemize}
 
 \begin{thebibliography}{9}

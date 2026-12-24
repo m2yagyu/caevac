@@ -16,3 +16,16 @@
 ```bash
 .venv/bin/python -I validation/ks2002/build_csv.py <dir> validation/ks2002/ks2002_paper_values.csv
 ```
+
+# 報告書の表と図を作り直す
+
+`make_tables.py` は，`configs/ks2002_repro/` のスキャンの結果を集め，報告書
+（`docs/ks2002_reproduction.pdf`）の表 1 と図 1〜3 を作ります．手順の詳細は報告書の
+「再現計算の詳細な手順」の節を参照してください．
+
+```bash
+for f in configs/ks2002_repro/*.yaml; do
+    .venv/bin/python -m caevac scan "$f" --out results/ks2002_repro
+done
+.venv/bin/python validation/ks2002/make_tables.py results/ks2002_repro results/ks2002_repro/tables
+```

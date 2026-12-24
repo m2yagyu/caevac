@@ -1,0 +1,17 @@
+# KS2002 の再現（手順 C）
+# 図 5(b): 出口に足跡を残し，壁・出口で足跡が消え，減衰は学位論文のコードのループ（kirchner_loop）．
+# 自分の足跡の扱いを exact と last（学位論文の記述）で比べる．報告書の表 1 の 9〜10 行目．
+# exact の組は configs/ks2002_closest.yaml と同じ規則．3 x 9 x 2 x 50 = 2700 試行
+base: ../ks2002.yaml
+name: ks2002_c_fig5b
+n_seeds: 50
+seed0: 1000
+processes: 4
+overrides:
+  model.exit_trace: true
+  model.boson_boundary: absorb
+  model.boson_decay: kirchner_loop
+parameters:
+  model.k_S: [0.4, 1.0, 10.0]
+  model.k_D: [0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0]
+  model.self_trace: [exact, last]

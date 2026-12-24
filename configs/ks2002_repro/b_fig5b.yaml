@@ -1,0 +1,15 @@
+# KS2002 の再現（手順 B）
+# 図 5(b): 自分の足跡はすべて除き（exact），出口に足跡を残す．壁・出口で足跡が消えるかを 3 通り変える．
+# 報告書の表 1 の 6〜8 行目．3 x 9 x 3 x 50 = 4050 試行
+base: ../ks2002.yaml
+name: ks2002_b_fig5b
+n_seeds: 50
+seed0: 1000
+processes: 4
+overrides:
+  model.self_trace: exact
+  model.exit_trace: true
+parameters:
+  model.k_S: [0.4, 1.0, 10.0]
+  model.k_D: [0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0]
+  model.boson_boundary: [absorb_walls, absorb_exit, absorb]

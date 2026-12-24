@@ -266,6 +266,7 @@ ks2002.yaml           & Kirchner \& Schadschneider (2002) と同じ部屋（内�
 ks2002\_closest.yaml  & 同じ部屋で，同論文の結果にもっとも近い規則の組み合わせ（\ref{sec:ks2002}節）． \\
 scan\_ks2002\_fig5b.yaml & 同論文の図5(b) との比較（$k_S$ と $k_D$，自分の足跡の扱い，出口の足跡の有無）． \\
 scan\_ks2002\_fig7a.yaml & 同論文の図7(a) との比較（$\alpha$ と $k_D$，自分の足跡の扱い，出口の足跡の有無）． \\
+ks2002\_repro/ & 報告書 \file{docs/ks2002\_reproduction.pdf} の表と図を作り直すスキャン設定 9 本（\ref{sec:ks2002}節）． \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -1039,6 +1040,8 @@ python -m caevac run configs/ks2002_closest.yaml
 python -m caevac scan configs/scan_ks2002_fig5b.yaml
 \end{lstlisting}
 論文の図の正確な値は \file{validation/ks2002/ks2002\_paper\_values.csv} にある（arXiv の原稿の図から取り出したもの）．
+報告書の表と図を作り直す手順は，報告書の「再現計算の詳細な手順」の節にある．スキャン設定は \file{configs/ks2002\_repro/}，
+集計と作図のスクリプトは \file{validation/ks2002/make\_tables.py} である．
 
 \section{よくあるエラーと対処}
 
